@@ -1,0 +1,60 @@
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { test, type TestContext } from "node:test";
+import { connectVerifier, VerifierError, verifyThroughPrimusContract } from "./primusVerifier.js";
+import type { VerifierConfiguration } from "./verifierConfig.js";
+
+async function fixture(context: TestContext, chain: string, code: string, revert = false) {
+  const methods: string[] = [];
+  const server = createServer(async (request, response) => {
+    let body = "";
+    for await (const chunk of request) body += chunk;
+    const message = JSON.parse(body);
+    methods.push(message.method);
+    const result: Record<string, string> = { eth_chainId: chain, eth_getCode: code, eth_blockNumber: "0x1234", eth_call: "0x" };
+    response.setHeader("Content-Type", "application/json");
+    response.end(JSON.stringify({ jsonrpc: "2.0", id: message.id,
+      ...(message.method === "eth_call" && revert ? { error: { code: 3, message: "private-provider-diagnostic", data: "0x" } } : { result: result[message.method] }),
+    }));
+  }).listen(0, "127.0.0.1");
+  context.after(() => server.close());
+  await once(server, "listening");
+  return { url: "http://127.0.0.1:" + (server.address() as AddressInfo).port, methods };
+}
+const configuration = (rpcUrls: string[]): VerifierConfiguration => ({
+  network: "base", chainId: 8453, caip2: "eip155:8453", address: "0xCE7cefB3B5A7eB44B59F60327A53c9Ce53B0afdE", rpcUrls,
+});
+// Structurally valid fixture only. The local RPC below does not perform signature verification.
+const artifact = {
+  recipient: "0x" + "1".repeat(40),
+  request: { url: "https://example.com", header: "{}", method: "GET", body: "" },
+  reponseResolve: [{ keyName: "status", parseType: "json", parsePath: "$.status" }],
+  data: '{"status":"READY"}', attConditions: "", timestamp: 1_797_757_000,
+  additionParams: "", attestors: [{ attestorAddr: "0x" + "2".repeat(40), url: "https://example.com/attestor" }],
+  signatures: ["0x" + "1".repeat(130)],
+};
+
+test("verifier RPC fallback validates each candidate chain before requesting contract code", async context => {
+  const wrong = await fixture(context, "0x1", "0x6001");
+  const correct = await fixture(context, "0x2105", "0x6001");
+  await connectVerifier(configuration([wrong.url, correct.url]));
+  assert.deepEqual(wrong.methods, ["eth_chainId"]);
+  assert.deepEqual(correct.methods, ["eth_chainId", "eth_getCode"]);
+});
+test("verifier configuration rejects wrong-chain and empty-code endpoints", async context => {
+  const wrong = await fixture(context, "0x1", "0x6001");
+  const empty = await fixture(context, "0x2105", "0x");
+  await assert.rejects(connectVerifier(configuration([wrong.url])), error => error instanceof VerifierError && error.code === "verifier_wrong_chain");
+  await assert.rejects(connectVerifier(configuration([empty.url])), error => error instanceof VerifierError && error.code === "verifier_code_missing");
+});
+test("functional verifier call uses eth_call and returns sanitized rejection diagnostics", async context => {
+  const rpc = await fixture(context, "0x2105", "0x6001", true);
+  await assert.rejects(verifyThroughPrimusContract(configuration([rpc.url]), artifact), error => {
+    assert.equal((error as Error).message.includes("private-provider-diagnostic"), false);
+    return error instanceof VerifierError && error.code === "verifier_proof_rejected";
+  });
+  assert.equal(rpc.methods.includes("eth_call"), true);
+  assert.equal(rpc.methods.some(method => /send|sign/i.test(method)), false);
+});

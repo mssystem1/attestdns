@@ -16,6 +16,7 @@ Use Node.js 22. From `apps/attestdns` in PULSE, or from the root of the separate
 npm ci --ignore-scripts
 npm run typecheck
 npm run check:env
+npm run check:verifiers
 npm test
 npm run build
 npm run dev
@@ -25,7 +26,13 @@ On Windows PowerShell, use `npm.cmd` when the machine's script execution policy 
 
 The Primus dependency is pinned to Core SDK 0.3.9. The initial install skips native-addon install scripts. Headless proof qualification uses the SDK's WASM backend in milestone 4. Run the dedicated qualification before enabling a live endpoint.
 
-Configure `PRIMUS_APP_ID_ATTESTDNS` and `PRIMUS_APP_SECRET_ATTESTDNS` in the workspace `.env` when developing inside PULSE, or in this product's `.env` for a standalone checkout. Process environment values take precedence, followed by the product `.env`, then the PULSE workspace `.env`. AttestDNS loads only its own four environment keys and never falls back to another product's Primus project. `npm run check:env` reports presence and format without printing credentials. Use `ATTESTDNS_HOST` and `ATTESTDNS_PORT` for the API bind address and port. A valid credential format is distinct from a successful live attestation.
+Configure `PRIMUS_APP_ID_ATTESTDNS` and `PRIMUS_APP_SECRET_ATTESTDNS` in the workspace `.env` when developing inside PULSE, or in this product's `.env` for a standalone checkout. Process environment values take precedence, followed by the product `.env`, then the PULSE workspace `.env`. AttestDNS loads an explicit configuration allowlist and never falls back to another product's Primus project. `npm run check:env` reports presence and format without printing credentials. Use `ATTESTDNS_HOST` and `ATTESTDNS_PORT` for the API bind address and port. A valid credential format is distinct from a successful live attestation.
+
+`.env.example` includes existing Primus enterprise verifier addresses for Base, Arbitrum and X Layer, plus the matching PULSE backend RPC names. `ATTESTDNS_VERIFIER_NETWORKS=base` selects the initial candidate. `npm run check:verifiers` checks the RPC chain ID and contract bytecode. It submits no transaction and reports proof acceptance separately. Configuring an address does not automatically list it as a qualified verifier.
+
+The operator-only `npm run qualify:primus` command runs one SDK proof against `fixtures/public-source.json` served from this public repository. It uses the product's Primus credentials and may consume one Primus project quota unit. The command checks source/recipient/selectors/context/freshness/disclosure and SDK signature, calls the existing Base verifier, and requires a modified-data negative control to fail. `-- --predicates` tests equality/threshold conditions; `-- --ecdsa` selects the documented ECDSA TLS cipher. Worker output is isolated so vendor logs cannot expose credentials. Original public test artifacts are saved under ignored `.pulse/qualification/`. This operator test does not qualify arbitrary-source destination enforcement.
+
+[Configuration ownership](docs/CONFIGURATION.md) maps PULSE's actual facilitator, RPC, payment and persistence variables to milestones 8, 9, 13 and 19–22. Those payment variables are not yet loaded by the standalone product. [Contract requirements](docs/CONTRACTS.md) distinguishes existing Primus verification from optional consumer-specific sponsored publication.
 
 ## Separate repository export
 

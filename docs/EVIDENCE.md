@@ -32,3 +32,9 @@ Node.js — 22.18.0. Dependencies are pinned in `package.json` and `package-lock
 `npm run check:env` confirms that `PRIMUS_APP_ID_ATTESTDNS` and `PRIMUS_APP_SECRET_ATTESTDNS` are present with valid formats in the local workspace configuration. Neither value is printed or exported. Existing PULSE Primus keys are not read by AttestDNS.
 
 Actual Primus destination pinning, response limits, redirect/TLS cases and isolated worker acceptance remain unqualified. [TRANSPORT.md](TRANSPORT.md) records the inspected SDK interfaces and exact outstanding requirements. These request-gate tests do not complete milestone 3's transport acceptance.
+
+## Verifier configuration and RPC evidence
+
+Verifier/RPC validation and RPC fixture tests bring the suite to 30 passing tests. Type checking and the server build pass. The RPC fixtures verify wrong-chain rejection before code lookup, checked fallback behavior, empty-code rejection and sanitized contract-call errors without wallet signing or transaction methods. Fixture responses do not establish signature validity.
+
+`npm run check:verifiers` succeeded against the configured Base RPC. Chain ID matched `8453`, and deployed bytecode was present at the official Primus enterprise address `0xCE7cefB3B5A7eB44B59F60327A53c9Ce53B0afdE`. This check submitted no proof or transaction. The live public SDK proof command is a separate qualification step.

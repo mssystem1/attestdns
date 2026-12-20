@@ -65,7 +65,7 @@ Deliver scoped connector grants and credential references. Check owner/source/te
 
 Status — pending.
 
-Native USDC, off-chain EIP-712 authorization and facilitator-funded settlement. Bind quote resource, recipient, asset, network and atomic amount. A funded acceptance wallet with zero Base ETH must complete one purchase without a buyer `eth_sendTransaction` call.
+Native USDC, off-chain EIP-712 authorization and facilitator-funded settlement. Implement product fee/recipient/rail settings, CDP credentials, permitted facilitator URL, Base RPC/fallback and startup readiness validation. Probe the configured chain and facilitator support before advertising a payment option. Bind quote resource, recipient, asset, network and atomic amount. A funded acceptance wallet with zero Base ETH must complete one purchase without a buyer `eth_sendTransaction` call. [CONFIGURATION.md](CONFIGURATION.md) maps the existing PULSE environment names to their implementation milestones.
 
 ## 9. Durable execution and payment recovery
 
@@ -125,7 +125,7 @@ The buyer CLI handles 402, reviewed origin/recipient/asset/network, spend limits
 
 Status — pending.
 
-Qualify each advertised Primus verifier with the selected proof format. For consumer-required public publication, use a sponsored relayer and a product-specific source/context/freshness/replay policy. Private receipts stay wallet-authorized. Claim Solana compatibility only with an identified compatible program and passing acceptance evidence.
+Qualify each advertised Primus verifier with the selected proof format. Reuse existing deployments where compatible. Core proof generation, receipts and private history require no new AttestDNS contract. For consumer-required public publication, use a sponsored relayer and a product-specific source/context/freshness/replay policy. Private receipts stay wallet-authorized. Claim Solana compatibility only with an identified compatible program and passing acceptance evidence. [CONTRACTS.md](CONTRACTS.md) specifies this boundary.
 
 ## 19. Arbitrum qualification
 

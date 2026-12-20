@@ -12,6 +12,8 @@
     "build:web": "tsc -p tsconfig.web.json && vite build",
     "typecheck": "tsc -p tsconfig.server.json --noEmit",
     "check:env": "tsx src/server/checkEnvironment.ts",
+    "check:verifiers": "tsx src/server/checkVerifiers.ts",
+    "qualify:primus": "npm run build && node scripts/qualify-primus.mjs",
     "test": "tsx --test src/**/*.test.ts",
     "start": "node dist/server/index.js",
     "export": "node scripts/export-repository.mjs"
