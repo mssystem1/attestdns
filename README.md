@@ -26,6 +26,8 @@ On Windows PowerShell, use `npm.cmd` when the machine's script execution policy 
 
 The Primus dependency is pinned to Core SDK 0.3.9. The initial install skips native-addon install scripts. Headless proof qualification uses the SDK's WASM backend in milestone 4. Run the dedicated qualification before enabling a live endpoint.
 
+The product declares `tslib` as a runtime dependency because Core SDK 0.3.9 imports it while listing it only as a development dependency. Standalone CI checks the complete SDK import and verifies the public proof artifacts without Primus credentials. A separate Ubuntu job compiles and loads the supplied native binding.
+
 Configure `PRIMUS_APP_ID_ATTESTDNS` and `PRIMUS_APP_SECRET_ATTESTDNS` in the workspace `.env` when developing inside PULSE, or in this product's `.env` for a standalone checkout. Process environment values take precedence, followed by the product `.env`, then the PULSE workspace `.env`. AttestDNS loads an explicit configuration allowlist and never falls back to another product's Primus project. `npm run check:env` reports presence and format without printing credentials. Use `ATTESTDNS_HOST` and `ATTESTDNS_PORT` for the API bind address and port. A valid credential format is distinct from a successful live attestation.
 
 `.env.example` includes existing Primus enterprise verifier addresses for Base, Arbitrum and X Layer, plus the matching PULSE backend RPC names. `ATTESTDNS_VERIFIER_NETWORKS=base` selects the initial candidate. `npm run check:verifiers` checks the RPC chain ID and contract bytecode. It submits no transaction and reports proof acceptance separately. Configuring an address does not automatically list it as a qualified verifier.

@@ -54,3 +54,5 @@ The reveal and predicate artifacts under `docs/evidence/` were issued by Primus 
 | Response MIME regression | Raw text/plain fixture rejected before receipt export |
 
 Offline regression tests verify the real signatures and source, context, lifetime, selector, condition and disclosure policy. These results do not qualify all private sources, arbitrary-URL connection enforcement or x402 settlement. The Windows native addon could not build because its C++ toolchain workload is absent; Linux native compilation is checked separately in CI.
+
+The expanded local suite passes 37 tests, plus type checking and server build. [CI run 4](https://github.com/mssystem1/attestdns/actions/runs/50666329501) successfully compiled and loaded the native SDK on Ubuntu. Its independent signature tests exposed the published SDK's missing runtime `tslib` declaration, which had been supplied by an ancestor PULSE dependency on Windows. AttestDNS now declares `tslib` directly, and CI imports the complete SDK before testing to catch standalone dependency failures.

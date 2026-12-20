@@ -6,6 +6,7 @@ coverage/
 .env.*
 !.env.example
 .pulse/
+qualification-evidence/
 *.log
 *.tsbuildinfo
 playwright-report/

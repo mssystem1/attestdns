@@ -4,7 +4,9 @@
   "private": true,
   "type": "module",
   "description": "AttestDNS by PULSE x402 — verifiable HTTPS claims with Primus zkTLS and wallet-owned receipts.",
-  "engines": { "node": "22.x" },
+  "engines": {
+    "node": "22.x"
+  },
   "scripts": {
     "dev": "tsx watch src/server/index.ts",
     "dev:web": "vite --host 127.0.0.1 --port 5182",
@@ -24,6 +26,7 @@
     "ipaddr.js": "2.2.0",
     "react": "19.0.0",
     "react-dom": "19.0.0",
+    "tslib": "2.9.1",
     "viem": "2.55.5",
     "zod": "3.25.76",
     "zod-to-json-schema": "3.25.1"
