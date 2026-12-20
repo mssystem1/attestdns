@@ -1,0 +1,118 @@
+# AttestDNS by PULSE x402
+
+AttestDNS is the approved HTTPS attestation product powered by PULSE wallet/funding and x402 payments with Primus zkTLS. Submit a public HTTPS endpoint or a registered template, choose the field or condition to prove, review the disclosure and fee, and receive a verifiable receipt in the connected wallet's history.
+
+The user selected AttestDNS as the product name. Product source lives in `apps/attestdns`, alongside `apps/thesisstamp`. A separate private GitHub repository carries the product and its integration contract. Implemented milestone evidence is maintained in [the 24-milestone plan](docs/MILESTONES.md).
+
+## Current implementation
+
+Milestone 1's [UI/UX specification](docs/UX.md) and milestone 2's API foundation are implemented locally. Type checking, seven contract/HTTP tests and the server build pass. Independent repository CI qualification is pending. Live Primus proof and funded payment acceptance will have explicit artifacts and statuses as their milestones are delivered.
+
+## Local API development
+
+Use Node.js 22. From `apps/attestdns` in PULSE, or from the root of the separate product checkout, install and run the same package.
+
+```sh
+npm ci --ignore-scripts
+npm run typecheck
+npm test
+npm run build
+npm run dev
+```
+
+On Windows PowerShell, use `npm.cmd` when the machine's script execution policy blocks `npm.ps1`. The API binds to `127.0.0.1:4200` by default. Free routes are `/healthz`, `/catalog` and `/openapi.json`. The versioned OpenAPI contract documents the paid `/verify` workflow and wallet-owned recovery/history interfaces. Runtime capability flags identify configured services. Source and payment qualification precede exposing a paid rail.
+
+The Primus dependency is pinned to Core SDK 0.3.9. The initial install skips native-addon install scripts. Headless proof qualification uses the SDK's WASM backend in milestone 4. Run the dedicated qualification before enabling a live endpoint.
+
+## Separate repository export
+
+The private product repository is [mssystem1/attestdns](https://github.com/mssystem1/attestdns). Export product source from the PULSE app folder into a local checkout of that repository with the allowlisted exporter.
+
+```sh
+npm run export -- --destination /path/to/attestdns-checkout
+```
+
+The exporter includes source, documentation, build configuration, CI and the dependency lock. Credentials, dependency trees and generated build output stay out of the export. PULSE integration source paths in this README refer to the main PULSE repository.
+
+## System overview
+
+```mermaid
+flowchart LR
+    User[PULSE browser user] --> UI[AttestDNS UI]
+    UI --> Host[PULSE wallet, RPC and funding]
+    UI --> API[AttestDNS API]
+    Agent[Autonomous buyer agent] --> API
+    API --> Store[Durable jobs, private receipts and payment journal]
+    API --> Worker[Bounded Primus worker]
+    Worker --> Source[Approved HTTPS source]
+    API --> Facilitator[x402 facilitator]
+    Facilitator --> PayChain[Selected payment chain]
+    UI --> Extension[Primus authenticated-template flow]
+    Extension --> Source
+    Extension --> API
+    API --> Verifier[Independent Primus verifier]
+```
+
+PULSE provides its existing wallet and Wallet & funding components through an integration boundary. The product owns its URL/template form, reviewed claims, jobs and private receipts. The server signs only approved authenticated-template requests and keeps Primus application secrets server-side. The headless SDK requests the upstream source itself. Source credentials use scoped connectors or the source-site browser session.
+
+## Request and payment workflow
+
+```mermaid
+sequenceDiagram
+    participant Buyer as Browser or agent
+    participant API as AttestDNS
+    participant Store as Durable store
+    participant Primus as Primus attestation
+    participant Source as HTTPS source
+    participant Pay as Facilitator
+    Buyer->>API: Source URL/template and claims
+    API-->>Buyer: Reviewed terms and HTTP 402
+    Buyer->>API: Same request and payment authorization
+    API->>Store: Atomically claim request and authorization
+    API->>Pay: Verify authorization
+    API->>Primus: Approved source request or template
+    Primus->>Source: Attested TLS request
+    Source-->>Primus: Source response
+    Primus-->>API: Signed attestation
+    API->>Store: Save independently checked proof
+    API->>Pay: Settle the authorized fee
+    API->>Store: Save settlement and completed receipt
+    API-->>Buyer: Receipt or authenticated recovery URL
+```
+
+Native USDC on Base/Arbitrum uses an off-chain payment authorization and facilitator gas. PULSE X Layer uses USDT0, Robinhood uses USDG and Arc uses Circle Gateway USDC. Catalog entries reflect qualified live rails. The payment chain and proof verifier chain are independent fields. Funding swaps and Gateway deposits retain their own explicit wallet approvals.
+
+## Evidence and trust
+
+Verify Primus's signature and the source, recipient, selectors, conditions, request context and freshness. Reveal and predicate operations run inside the selected attestation flow. Consumers choose the provider and policy they accept. A proof records source data during a session, with the selected SDK mode's documented assumptions.
+
+For each private source, check the original signed request metadata and disclosed fields before making a receipt exportable. PULSE verifies wallet ownership for history access. On-chain publication requires an explicit disclosure decision because transaction calldata is public.
+
+The dynamic-URL transport must enforce the approved destination during the actual Primus connection. [Milestone 3](docs/MILESTONES.md#3-safe-https-fetching-for-caller-supplied-urls) contains the agreed DNS, TLS, redirect, credential, resource-limit and source-suspension requirements.
+
+## PULSE reuse references
+
+| Concern | Existing PULSE implementation |
+| --- | --- |
+| Connection and x402 authorization | `apps/web/src/wallet.ts`: `connectWallet`, `getInjectedProvider`, `createWalletPaidFetch` |
+| Chain selection and balances | `apps/web/src/networks.ts`: `switchWalletNetwork`, `fetchNetworkBalances`, `fetchArcGatewayBalanceAtomic` |
+| Wallet & funding | `apps/web/src/SwapPanel.tsx`: `SwapPanel`, with `ArcGatewayFundingPanel` and `RobinhoodFunding` |
+| Waiting UI | `apps/web/src/PaidReportProgress.tsx`, `reportProgress.ts` |
+| Agent payment transport | `packages/buyer/src/index.ts`: `createPaidFetch` |
+| Settlement providers | `packages/payments/src` and the API Circle/Robinhood runtime journals |
+| Private wallet access | `apps/api/src/reportHistoryAuth.ts`, `apps/web/src/ReportHistory.tsx` |
+| Primus request and proof checks | `apps/api/src/setupVerificationWorker.ts`: `scoreProof` |
+| Verifier ABI and source/context checks | `packages/contracts/contracts/IPrimusZKTLS.sol`, `PulseSetupVerificationRegistryV1.sol` |
+| Subpath deployment | `apps/thesisstamp/src/site.ts`, `scripts/thesisstamp-vercel-routes.mjs` |
+
+## External interface references
+
+- [Primus Core SDK usage](https://github.com/primus-labs/skills/blob/main/primus-zktls-core-sdk/references/usage-guide.md)
+- [Primus browser production flow](https://github.com/primus-labs/zktls-demo/blob/main/production-example/client/src/primus.js)
+- [Primus attestation structure](https://docs.primuslabs.xyz/enterprise/attestation-structure/)
+- [Primus TLS modes](https://docs.primuslabs.xyz/primus-network/tech-intro/)
+- [x402 HTTP protocol](https://docs.x402.org/core-concepts/http-402)
+- [x402 exact EVM scheme](https://github.com/coinbase/x402/blob/main/specs/schemes/exact/scheme_exact_evm.md)
+- [OWASP SSRF prevention](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html)
+- [TermiX network configuration](https://docs.termix.ai/aacp/network)
+- [TermiX receipt/artifact delivery](https://docs.termix.ai/api-reference/orders)

@@ -1,0 +1,12 @@
+node_modules/
+dist/
+web-dist/
+coverage/
+.env
+.env.*
+!.env.example
+.pulse/
+*.log
+*.tsbuildinfo
+playwright-report/
+test-results/
