@@ -14,8 +14,8 @@ const recipient = "0x1111111111111111111111111111111111111111";
 const falsePredicates = process.argv.includes("--false-predicates");
 const scenario = process.argv.includes("--predicates") || falsePredicates ? "predicates" : "reveal";
 class ExpectedPredicateRejection extends Error {}
-const algorithmType = process.argv.includes("--mpctls") ? "mpctls" : "proxytls";
-const backend = process.argv.includes("--native") ? "native" : "wasm";
+const algorithmType = "proxytls";
+const backend = "wasm";
 const nonceArg = process.argv.find(value => value.startsWith("--nonce="));
 const nonce = nonceArg?.slice(8) ?? randomBytes(16).toString("hex");
 if (!/^[a-f0-9]{32}$/.test(nonce)) throw new Error("Invalid qualification nonce");
@@ -44,7 +44,6 @@ if (process.argv.includes("--worker")) {
     }
     const request = sdk.generateRequestParams({ url: source, method: "GET", header: {}, body: "" }, selectors, recipient);
     request.setAttMode({ algorithmType });
-    if (algorithmType === "mpctls") request.setNoProxy(true);
     request.setAdditionParams(JSON.stringify({ attestdnsQualification: nonce }));
     if (process.argv.includes("--ecdsa")) request.setSslCipher("ECDHE-ECDSA-AES128-GCM-SHA256");
     if (scenario === "predicates") request.setAttConditions([comparisons]);
@@ -73,8 +72,6 @@ if (process.argv.includes("--worker")) {
   const args = ["--worker", "--nonce=" + nonce];
   if (scenario === "predicates") args.push("--predicates");
   if (falsePredicates) args.push("--false-predicates");
-  if (algorithmType === "mpctls") args.push("--mpctls");
-  if (backend === "native") args.push("--native");
   if (process.argv.includes("--ecdsa")) args.push("--ecdsa");
   const child = fork(fileURLToPath(import.meta.url), args, {
     stdio: ["ignore", "ignore", "ignore", "ipc"], windowsHide: true,

@@ -40,7 +40,7 @@ Primary references checked on 20 December 2026.
 
 Qualification requires a supported attestor/relay enforcement interface or a documented compatible deployment whose controls can be exercised. This is recorded as an external integration requirement. It does not prevent implementing and testing the remaining product modules. The source-policy gate and a normal HTTPS fetch cannot supply this evidence for the remote Primus connection.
 
-The documented native MPC mode with `noProxy=true` is also being evaluated for a controlled direct connection. It must retain the same source TLS identity and pass production egress/response-limit acceptance. Local Windows native compilation was attempted and stopped because the C++ build workload is absent. No system toolchain or firewall settings were changed. CI separately builds and loads the supplied native binding on Ubuntu; that build alone does not qualify its network path. The default live proof evidence remains WASM/ProxyTLS.
+The current public proof evidence uses WASM/ProxyTLS. Production must follow the agreed Vercel deployment pattern. Changes to that architecture or additional infrastructure require user approval before implementation.
 
 ## Response-format regression
 
