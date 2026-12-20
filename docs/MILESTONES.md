@@ -39,15 +39,19 @@ Acceptance — an approved public request succeeds on the attestation transport,
 
 ## 4. Headless public proof
 
-Status — pending.
+Status — public SDK and Base verifier qualification implemented; API worker integration remains pending milestone 3's transport acceptance.
 
 Run the pinned Primus Core SDK against a controlled public HTTPS source. Check signature, exact source, recipient, selectors, conditions, context and freshness. Verify independently through an advertised Primus verifier. Record the real artifact without credentials.
 
+Evidence — real public [reveal](evidence/primus-public-reveal.json) and [predicate](evidence/primus-public-predicates.json) artifacts passed local SDK verification and Base `eth_call`. Modified data caused a verifier revert. The operator CLI uses a fixed public JSON test record and no wallet transaction. `proofPolicy.ts` checks source/recipient, exact selectors, signed conditions, context, lifetime and export disclosure. These checks are reused by offline tests against the real artifacts. This status does not complete dynamic-source transport or paid API acceptance.
+
 ## 5. Selective disclosure
 
-Status — pending.
+Status — reveal/equality/integer-threshold formats qualified on a public fixture. Full operator and source coverage remains in progress.
 
 Deliver reveal, string equality and decimal threshold operators. Keep conditions within Primus attestation execution. Test absent fields, type mismatches, false predicates and numeric units. Enable regex only after attested-parser qualification for the pinned SDK.
+
+Observed SDK behavior — reveals use `data`; satisfied predicates use signed `attConditions` and disclose no values through `data`. A controlled false equality/threshold test returned `00104` without an attestation. Treat predicates as assertions. Do not manufacture per-field booleans from absent data. Remaining qualification includes decimals and numeric limits, missing/type-mismatched fields, units, mixed operators, supported private-source artifacts and any proposed regex support.
 
 ## 6. Authenticated browser source
 

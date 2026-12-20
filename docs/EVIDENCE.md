@@ -38,3 +38,19 @@ Actual Primus destination pinning, response limits, redirect/TLS cases and isola
 Verifier/RPC validation and RPC fixture tests bring the suite to 30 passing tests. Type checking and the server build pass. The RPC fixtures verify wrong-chain rejection before code lookup, checked fallback behavior, empty-code rejection and sanitized contract-call errors without wallet signing or transaction methods. Fixture responses do not establish signature validity.
 
 `npm run check:verifiers` succeeded against the configured Base RPC. Chain ID matched `8453`, and deployed bytecode was present at the official Primus enterprise address `0xCE7cefB3B5A7eB44B59F60327A53c9Ce53B0afdE`. This check submitted no proof or transaction. The live public SDK proof command is a separate qualification step.
+
+## Real public Primus artifacts
+
+The reveal and predicate artifacts under `docs/evidence/` were issued by Primus through Core SDK 0.3.9 using the local AttestDNS project credentials. Their source is the fixed public JSONPlaceholder record, and their recipient is a public test address. Original signed fields are preserved. The files were checked against the actual app ID and app secret before export; neither credential appears in them. No personal source account or private response was used.
+
+| Live check | Evidence |
+| --- | --- |
+| Reveal signature and exact selected values | SDK verification passed; `title` and `taskId` only |
+| Existing Base verifier | Reveal rechecked at block `73007575`; predicate at block `73007586` |
+| Modified-data negative controls | Real contract reverts, distinguished from RPC/network failures |
+| Equality and `>=` assertion privacy | Signed conditions; `data` is `{}` |
+| False assertions | SDK code `00104`; no attestation issued; zero payment settlements |
+| Base wallet transaction | None; verifier calls use `eth_call` |
+| Response MIME regression | Raw text/plain fixture rejected before receipt export |
+
+Offline regression tests verify the real signatures and source, context, lifetime, selector, condition and disclosure policy. These results do not qualify all private sources, arbitrary-URL connection enforcement or x402 settlement. The Windows native addon could not build because its C++ toolchain workload is absent; Linux native compilation is checked separately in CI.

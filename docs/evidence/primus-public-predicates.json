@@ -1,0 +1,48 @@
+{
+  "scenario": "predicates",
+  "source": "https://jsonplaceholder.typicode.com/todos/1",
+  "backend": "wasm",
+  "algorithmType": "proxytls",
+  "sdkSignatureValid": true,
+  "verification": {
+    "network": "eip155:8453",
+    "verifier": "0xCE7cefB3B5A7eB44B59F60327A53c9Ce53B0afdE",
+    "blockNumber": "73007586",
+    "valid": true
+  },
+  "tamperedProofRejected": true,
+  "proof": {
+    "recipient": "0x1111111111111111111111111111111111111111",
+    "request": {
+      "url": "https://jsonplaceholder.typicode.com/todos/1",
+      "header": "",
+      "method": "GET",
+      "body": ""
+    },
+    "reponseResolve": [
+      {
+        "keyName": "title",
+        "parseType": "",
+        "parsePath": "$.title"
+      },
+      {
+        "keyName": "taskId",
+        "parseType": "",
+        "parsePath": "$.id"
+      }
+    ],
+    "data": "{}",
+    "attConditions": "[{\"op\":\"STREQ\",\"field\":\"$.title\",\"value\":\"delectus aut autem\",\"reveal_id\":\"title\"},{\"op\":\">=\",\"field\":\"$.id\",\"value\":\"1\",\"reveal_id\":\"taskId\"}]",
+    "timestamp": 1797791628949,
+    "additionParams": "{\"attestdnsQualification\":\"28206cfa92c1bf2b8dba1c924e837839\",\"algorithmType\":\"proxytls\"}",
+    "attestors": [
+      {
+        "attestorAddr": "0x5ed3176045f68617b0958a61ac1868875c98c14d",
+        "url": "https://primuslabs.xyz"
+      }
+    ],
+    "signatures": [
+      "0x0b91c88e2225af47df399bf681e0345f1bbcea7bd01599c7cc0fc012073636116124aee4d98b8f3733075d854d18799a07a0d4af3ae7def04df25f55fc5edc4a1c"
+    ]
+  }
+}

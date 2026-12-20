@@ -40,6 +40,14 @@ Primary references checked on 20 December 2026.
 
 Qualification requires a supported attestor/relay enforcement interface or a documented compatible deployment whose controls can be exercised. This is recorded as an external integration requirement. It does not prevent implementing and testing the remaining product modules. The source-policy gate and a normal HTTPS fetch cannot supply this evidence for the remote Primus connection.
 
+The documented native MPC mode with `noProxy=true` is also being evaluated for a controlled direct connection. It must retain the same source TLS identity and pass production egress/response-limit acceptance. Local Windows native compilation was attempted and stopped because the C++ build workload is absent. No system toolchain or firewall settings were changed. CI separately builds and loads the supplied native binding on Ubuntu; that build alone does not qualify its network path. The default live proof evidence remains WASM/ProxyTLS.
+
+## Response-format regression
+
+The first public test used this repository's raw JSON file served by `raw.githubusercontent.com`. It was delivered as `text/plain`. The observed signed SDK output placed the complete response body under each requested field and used empty `parseType` strings. The receipt guard rejected the result, and it was not published as a verified field receipt. `fixtures/public-source.json` is retained as the public non-JSON-content-type regression input.
+
+The positive proof test uses a confirmed `application/json` response from JSONPlaceholder. It yielded the requested scalar fields, while equality/threshold assertions produced signed conditions and empty data. Production source qualification must enforce the supported response representation on the actual attestation path. A valid signature alone does not establish that an arbitrary endpoint produced the selected JSON fields or a safe receipt disclosure.
+
 ## DNS takeover boundary
 
 DNSSEC and destination pinning address distinct risks. DNSSEC authenticates DNS records when the provider's zone and resolver support it. Pinning ensures the connection follows the validated destination decision. Domain-owner compromise can still produce DNS records and certificates controlled by the attacker. Registered-source suspension, change monitoring and consumer source policy remain necessary. AttestDNS must not advertise universal DNS-hijack prevention.

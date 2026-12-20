@@ -1,4 +1,4 @@
-import { createPublicClient, http, type Address, type Hex, type PublicClient, type HttpTransport } from "viem";
+import { BaseError, ContractFunctionRevertedError, createPublicClient, http, type Address, type Hex, type PublicClient, type HttpTransport } from "viem";
 import { z } from "zod";
 import { walletAddressSchema } from "../shared/contracts.js";
 import type { VerifierConfiguration } from "./verifierConfig.js";
@@ -84,5 +84,8 @@ export async function verifyThroughPrimusContract(configuration: VerifierConfigu
       }],
     });
     return { network: configuration.caip2, verifier: configuration.address, blockNumber: blockNumber.toString(), valid: true };
-  } catch { throw new VerifierError("verifier_proof_rejected"); }
+  } catch (error) {
+    const reverted = error instanceof BaseError && error.walk(cause => cause instanceof ContractFunctionRevertedError);
+    throw new VerifierError(reverted instanceof ContractFunctionRevertedError ? "verifier_proof_rejected" : "verifier_rpc_unavailable");
+  }
 }

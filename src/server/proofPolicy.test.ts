@@ -1,0 +1,65 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { checkAttestationPolicy, ProofPolicyError, verifySdkSignature, type ExpectedProof } from "./proofPolicy.js";
+
+const load = (scenario: string) => JSON.parse(readFileSync(new URL("../../docs/evidence/primus-public-" + scenario + ".json", import.meta.url), "utf8"));
+const reveal = load("reveal").proof;
+const predicates = load("predicates").proof;
+const expected = (proof: typeof reveal, assertions = false): ExpectedProof => ({
+  sourceUrl: "https://jsonplaceholder.typicode.com/todos/1", method: "GET",
+  recipient: "0x1111111111111111111111111111111111111111", signedHeader: "", signedBody: "",
+  algorithmType: "proxytls", context: { attestdnsQualification: JSON.parse(proof.additionParams).attestdnsQualification },
+  notBeforeMs: proof.timestamp - 1000, maxAgeMs: 300_000,
+  claims: assertions ? [
+    { name: "title", path: "$.title", operation: "equals", value: "delectus aut autem" },
+    { name: "taskId", path: "$.id", operation: "gte", value: "1" },
+  ] : [
+    { name: "title", path: "$.title", operation: "reveal" },
+    { name: "taskId", path: "$.id", operation: "reveal" },
+  ],
+});
+const rejects = (code: string) => (error: unknown) => error instanceof ProofPolicyError && error.code === code;
+
+test("real public reveal artifact verifies locally without credentials or network initialization", async () => {
+  assert.equal(await verifySdkSignature(reveal), true);
+  const result = checkAttestationPolicy(reveal, expected(reveal), reveal.timestamp + 1000);
+  assert.deepEqual(result.claims.map(claim => "value" in claim ? claim.value : undefined), ["delectus aut autem", "1"]);
+  assert.equal(await verifySdkSignature({ ...reveal, data: reveal.data + " " }), false);
+});
+test("real predicate artifact carries signed assertions with no disclosed values", async () => {
+  assert.equal(await verifySdkSignature(predicates), true);
+  const result = checkAttestationPolicy(predicates, expected(predicates, true), predicates.timestamp + 1000);
+  assert.deepEqual(result.claims, [
+    { name: "title", operation: "equals", assertion: "satisfied" },
+    { name: "taskId", operation: "gte", assertion: "satisfied" },
+  ]);
+  assert.equal(result.proof.data, "{}");
+});
+test("a valid signature cannot replace exact source, recipient, context and lifetime checks", () => {
+  assert.throws(() => checkAttestationPolicy(reveal, { ...expected(reveal), sourceUrl: "https://example.com" }, reveal.timestamp), rejects("proof_source_mismatch"));
+  assert.throws(() => checkAttestationPolicy(reveal, { ...expected(reveal), recipient: "0x" + "2".repeat(40) }, reveal.timestamp), rejects("proof_recipient_mismatch"));
+  assert.throws(() => checkAttestationPolicy(reveal, { ...expected(reveal), context: { attestdnsQualification: "another-job" } }, reveal.timestamp), rejects("proof_context_mismatch"));
+  assert.throws(() => checkAttestationPolicy(reveal, expected(reveal), reveal.timestamp + 300_001), rejects("proof_expired"));
+});
+test("selectors and signed comparison thresholds must match the reviewed claims", () => {
+  const changed = expected(predicates, true);
+  changed.claims = [{ ...changed.claims[0]! }, { ...changed.claims[1]!, value: "5000" }];
+  assert.throws(() => checkAttestationPolicy(predicates, changed, predicates.timestamp), rejects("proof_conditions_mismatch"));
+  const selector = expected(reveal);
+  selector.claims = [{ ...selector.claims[0]!, path: "$.userId" }, selector.claims[1]!];
+  assert.throws(() => checkAttestationPolicy(reveal, selector, reveal.timestamp), rejects("proof_selectors_mismatch"));
+});
+test("extra data, predicate plaintext and structured whole-body fallback are rejected", () => {
+  for (const data of [
+    '{"title":"delectus aut autem","taskId":"1","userId":"1"}',
+    JSON.stringify({ title: '{"private":"unrelated-data"}', taskId: "1" }),
+  ]) assert.throws(() => checkAttestationPolicy({ ...reveal, data }, expected(reveal), reveal.timestamp), rejects("proof_disclosure_mismatch"));
+  assert.throws(() => checkAttestationPolicy({ ...predicates, data: '{"title":"private-title"}' }, expected(predicates, true), predicates.timestamp), rejects("proof_disclosure_mismatch"));
+});
+test("signed private headers and request bodies are rejected before receipt export", () => {
+  assert.throws(() => checkAttestationPolicy({ ...reveal, request: { ...reveal.request, header: '{"Authorization":"private-value"}' } },
+    expected(reveal), reveal.timestamp), rejects("proof_source_mismatch"));
+  assert.throws(() => checkAttestationPolicy({ ...reveal, request: { ...reveal.request, body: "private-value" } },
+    expected(reveal), reveal.timestamp), rejects("proof_source_mismatch"));
+});

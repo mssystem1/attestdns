@@ -6,7 +6,7 @@ import { test, type TestContext } from "node:test";
 import { connectVerifier, VerifierError, verifyThroughPrimusContract } from "./primusVerifier.js";
 import type { VerifierConfiguration } from "./verifierConfig.js";
 
-async function fixture(context: TestContext, chain: string, code: string, revert = false) {
+async function fixture(context: TestContext, chain: string, code: string, revert = false, unavailable = false) {
   const methods: string[] = [];
   const server = createServer(async (request, response) => {
     let body = "";
@@ -16,7 +16,8 @@ async function fixture(context: TestContext, chain: string, code: string, revert
     const result: Record<string, string> = { eth_chainId: chain, eth_getCode: code, eth_blockNumber: "0x1234", eth_call: "0x" };
     response.setHeader("Content-Type", "application/json");
     response.end(JSON.stringify({ jsonrpc: "2.0", id: message.id,
-      ...(message.method === "eth_call" && revert ? { error: { code: 3, message: "private-provider-diagnostic", data: "0x" } } : { result: result[message.method] }),
+      ...(message.method === "eth_call" && unavailable ? { error: { code: -32005, message: "private-provider-limit" } } :
+        message.method === "eth_call" && revert ? { error: { code: 3, message: "execution reverted: private-provider-diagnostic", data: "0x" } } : { result: result[message.method] }),
     }));
   }).listen(0, "127.0.0.1");
   context.after(() => server.close());
@@ -57,4 +58,9 @@ test("functional verifier call uses eth_call and returns sanitized rejection dia
   });
   assert.equal(rpc.methods.includes("eth_call"), true);
   assert.equal(rpc.methods.some(method => /send|sign/i.test(method)), false);
+});
+test("an RPC failure cannot count as successful rejection of a modified proof", async context => {
+  const rpc = await fixture(context, "0x2105", "0x6001", false, true);
+  await assert.rejects(verifyThroughPrimusContract(configuration([rpc.url]), artifact),
+    error => error instanceof VerifierError && error.code === "verifier_rpc_unavailable");
 });

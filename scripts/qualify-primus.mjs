@@ -7,17 +7,25 @@ import { attestationSchema, verifyThroughPrimusContract } from "../dist/server/p
 import { loadProductEnvironment, readPrimusCredentials } from "../dist/server/config.js";
 import { readVerifierConfiguration } from "../dist/server/verifierConfig.js";
 
-// Operator-only SDK qualification against this repository's public test record.
+// Operator-only SDK qualification against a fixed public JSON test record.
 // This command is never mounted as a caller-supplied URL API or used to bypass a live transport gate.
-const source = "https://raw.githubusercontent.com/mssystem1/attestdns/main/fixtures/public-source.json";
+const source = "https://jsonplaceholder.typicode.com/todos/1";
 const recipient = "0x1111111111111111111111111111111111111111";
-const scenario = process.argv.includes("--predicates") ? "predicates" : "reveal";
+const falsePredicates = process.argv.includes("--false-predicates");
+const scenario = process.argv.includes("--predicates") || falsePredicates ? "predicates" : "reveal";
+class ExpectedPredicateRejection extends Error {}
+const algorithmType = process.argv.includes("--mpctls") ? "mpctls" : "proxytls";
+const backend = process.argv.includes("--native") ? "native" : "wasm";
 const nonceArg = process.argv.find(value => value.startsWith("--nonce="));
 const nonce = nonceArg?.slice(8) ?? randomBytes(16).toString("hex");
 if (!/^[a-f0-9]{32}$/.test(nonce)) throw new Error("Invalid qualification nonce");
 const selectors = [
-  { keyName: "status", parseType: "json", parsePath: "$.status" },
-  { keyName: "amount", parseType: "json", parsePath: "$.amount" },
+  { keyName: "title", parseType: "json", parsePath: "$.title" },
+  { keyName: "taskId", parseType: "json", parsePath: "$.id" },
+];
+const comparisons = [
+  { field: "title", op: "STREQ", value: falsePredicates ? "does-not-match-the-test-record" : "delectus aut autem" },
+  { field: "taskId", op: ">=", value: falsePredicates ? "2" : "1" },
 ];
 
 if (process.argv.includes("--worker")) {
@@ -31,17 +39,15 @@ if (process.argv.includes("--worker")) {
     process.send?.({ kind: "stage", stage });
     const { PrimusCoreTLS } = await import("@primuslabs/zktls-core-sdk");
     sdk = new PrimusCoreTLS();
-    if (await sdk.init(credentials.appId, credentials.appSecret, { backend: "wasm", concurrency: 1, logLevel: "error" }) === false) {
+    if (await sdk.init(credentials.appId, credentials.appSecret, { backend, concurrency: 1, logLevel: "error" }) === false) {
       throw Object.assign(new Error(), { code: "init_rejected" });
     }
     const request = sdk.generateRequestParams({ url: source, method: "GET", header: {}, body: "" }, selectors, recipient);
-    request.setAttMode({ algorithmType: "proxytls" });
+    request.setAttMode({ algorithmType });
+    if (algorithmType === "mpctls") request.setNoProxy(true);
     request.setAdditionParams(JSON.stringify({ attestdnsQualification: nonce }));
     if (process.argv.includes("--ecdsa")) request.setSslCipher("ECDHE-ECDSA-AES128-GCM-SHA256");
-    if (scenario === "predicates") request.setAttConditions([[
-      { field: "status", op: "STREQ", value: "READY" },
-      { field: "amount", op: ">=", value: "5000" },
-    ]]);
+    if (scenario === "predicates") request.setAttConditions([comparisons]);
     stage = "attestation";
     process.send?.({ kind: "stage", stage });
     const issued = await sdk.startAttestation(request, { timeout: 90_000, proveLargeData: false, offlineTimeout: 60_000 });
@@ -52,7 +58,7 @@ if (process.argv.includes("--worker")) {
     const candidateFolder = fileURLToPath(new URL("../.pulse/qualification/", import.meta.url));
     await mkdir(candidateFolder, { recursive: true });
     await writeFile(path.join(candidateFolder, nonce + ".candidate.json"),
-      JSON.stringify({ scenario, source, sdkSignatureValid: true, proof }, null, 2), { mode: 0o600 });
+      JSON.stringify({ scenario, source, backend, algorithmType, sdkSignatureValid: true, proof }, null, 2), { mode: 0o600 });
     outcome = { kind: "proof", proof };
   } catch (error) {
     const rawCode = error?.code;
@@ -66,6 +72,9 @@ if (process.argv.includes("--worker")) {
   const startedAt = Date.now();
   const args = ["--worker", "--nonce=" + nonce];
   if (scenario === "predicates") args.push("--predicates");
+  if (falsePredicates) args.push("--false-predicates");
+  if (algorithmType === "mpctls") args.push("--mpctls");
+  if (backend === "native") args.push("--native");
   if (process.argv.includes("--ecdsa")) args.push("--ecdsa");
   const child = fork(fileURLToPath(import.meta.url), args, {
     stdio: ["ignore", "ignore", "ignore", "ipc"], windowsHide: true,
@@ -84,31 +93,38 @@ if (process.argv.includes("--worker")) {
         if (message?.kind === "stage" && ["initialization", "attestation"].includes(message.stage)) {
           console.info(JSON.stringify({ stage: message.stage, scenario }));
         } else if (message?.kind === "failure") {
-          finish(new Error("Primus " + message.stage + " failed with code " + message.code));
+          if (falsePredicates && message.stage === "attestation" && message.code === "00104") {
+            finish(new ExpectedPredicateRejection());
+          } else finish(new Error("Primus " + message.stage + " failed with code " + message.code));
         } else if (message?.kind === "proof") {
           try { finish(undefined, attestationSchema.parse(message.proof)); }
           catch { finish(new Error("qualification_artifact_invalid")); }
         }
       });
     });
+    if (falsePredicates) throw new Error("qualification_expected_rejection_missing");
     if (proof.recipient.toLowerCase() !== recipient || proof.request.url !== source || proof.request.method !== "GET" ||
       !["", "{}"].includes(proof.request.header) || proof.request.body !== "" ||
       proof.reponseResolve.length !== selectors.length || !proof.reponseResolve.every((item, index) =>
-        item.keyName === selectors[index].keyName && item.parseType === selectors[index].parseType && item.parsePath === selectors[index].parsePath
+        item.keyName === selectors[index].keyName && item.parseType === "" && item.parsePath === selectors[index].parsePath
       )) throw new Error("qualification_source_mismatch");
     const context = JSON.parse(proof.additionParams);
-    if (context.attestdnsQualification !== nonce || context.algorithmType !== "proxytls" ||
+    if (context.attestdnsQualification !== nonce || context.algorithmType !== algorithmType ||
       Object.keys(context).some(key => !["attestdnsQualification", "algorithmType"].includes(key))) throw new Error("qualification_context_mismatch");
     const timeMs = proof.timestamp >= 1e12 ? proof.timestamp : proof.timestamp * 1000;
     if (timeMs < startedAt - 60_000 || timeMs > Date.now() + 60_000) throw new Error("qualification_timestamp_invalid");
     const data = JSON.parse(proof.data);
     if (!data || typeof data !== "object" || Array.isArray(data) ||
-      Object.keys(data).sort().join(",") !== "amount,status" ||
-      JSON.stringify(proof).includes("PUBLIC_CONTROL_VALUE_MUST_NOT_APPEAR_IN_PROOF")) throw new Error("qualification_disclosure_mismatch");
-    if (scenario === "reveal" && (data.status !== "READY" || data.amount !== "5000.00")) throw new Error("qualification_data_mismatch");
-    if (scenario === "predicates" && ![data.status, data.amount].every(value => value === true || value === "true")) {
-      throw new Error("qualification_predicate_result_unsupported");
-    }
+      Object.keys(data).sort().join(",") !== (scenario === "reveal" ? "taskId,title" : "")) throw new Error("qualification_disclosure_mismatch");
+    if (scenario === "reveal" && (data.title !== "delectus aut autem" || String(data.taskId) !== "1")) throw new Error("qualification_data_mismatch");
+    const conditions = JSON.parse(proof.attConditions);
+    if (!Array.isArray(conditions) || conditions.length !== selectors.length || !conditions.every((condition, index) => {
+      const comparison = comparisons[index];
+      return condition.field === selectors[index].parsePath && condition.reveal_id === selectors[index].keyName &&
+        condition.op === (scenario === "reveal" ? "REVEAL_STRING" : comparison.op) &&
+        (scenario === "reveal" ? condition.value === undefined || condition.value === "" : String(condition.value) === comparison.value) &&
+        Object.keys(condition).every(key => ["field", "reveal_id", "op", "value"].includes(key));
+    })) throw new Error("qualification_conditions_mismatch");
     const environment = loadProductEnvironment();
     const [verifier] = readVerifierConfiguration({ ...environment, ATTESTDNS_VERIFIER_NETWORKS: "base" });
     const verification = await verifyThroughPrimusContract(verifier, proof);
@@ -119,12 +135,17 @@ if (process.argv.includes("--worker")) {
     const folder = fileURLToPath(new URL("../.pulse/qualification/", import.meta.url));
     await mkdir(folder, { recursive: true });
     const artifact = path.join(folder, nonce + ".json");
-    await writeFile(artifact, JSON.stringify({ scenario, source, sdkSignatureValid: true, verification, tamperedProofRejected, proof }, null, 2), { mode: 0o600 });
+    await writeFile(artifact, JSON.stringify({ scenario, source, backend, algorithmType, sdkSignatureValid: true, verification, tamperedProofRejected, proof }, null, 2), { mode: 0o600 });
     console.info(JSON.stringify({ status: "public_fixture_verified", scenario, sdkSignatureValid: true,
-      verification, tamperedProofRejected, artifact: path.relative(process.cwd(), artifact), transportPolicyQualification: "pending" }));
+      backend, algorithmType, verification, tamperedProofRejected, artifact: path.relative(process.cwd(), artifact), transportPolicyQualification: "pending" }));
   } catch (error) {
-    console.error(error instanceof Error ? error.message : "qualification_failed");
-    process.exitCode = 1;
+    if (error instanceof ExpectedPredicateRejection) {
+      console.info(JSON.stringify({ status: "false_predicates_rejected", scenario, code: "00104",
+        attestationIssued: false, paymentSettlements: 0 }));
+    } else {
+      console.error(error instanceof Error ? error.message : "qualification_failed");
+      process.exitCode = 1;
+    }
   } finally {
     child.kill();
   }
