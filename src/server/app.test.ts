@@ -3,6 +3,12 @@ import { once } from "node:events";
 import { test } from "node:test";
 import type { AddressInfo } from "node:net";
 import { createApp } from "./app.js";
+import { SourcePolicy } from "./sourcePolicy.js";
+import { RequestBudget } from "./requestBudget.js";
+
+const sourcePolicy = () => new SourcePolicy({ resolve: async () => ({
+  addresses: [{ address: "93.184.215.14", family: 4, ttl: 30 }], dnssec: "unavailable",
+}) });
 
 test("HTTP health, catalog and OpenAPI describe readiness honestly", async context => {
   const server = createApp().listen(0, "127.0.0.1");
@@ -21,7 +27,7 @@ test("HTTP health, catalog and OpenAPI describe readiness honestly", async conte
   assert.equal(spec.paths["/verify"].post.operationId, "verify");
 });
 
-test("invalid input and unavailable engine return structured errors without a payment challenge", async context => {
+test("invalid input returns structured errors before the engine or payment challenge", async context => {
   let engineCalls = 0;
   const app = createApp({ verify: (_request, response) => { engineCalls++; response.status(204).end(); } });
   const server = app.listen(0, "127.0.0.1");
@@ -37,4 +43,70 @@ test("invalid input and unavailable engine return structured errors without a pa
   const failure = await malformed.text();
   assert.equal(malformed.status, 400);
   assert.equal(failure.includes("secret"), false);
+});
+
+test("unavailable engine and unexpected failures never disclose internal exception content", async context => {
+  const unavailable = createApp({ sourcePolicy: sourcePolicy() }).listen(0, "127.0.0.1");
+  const failed = createApp({ sourcePolicy: sourcePolicy(), verify: () => { throw new Error("secret-internal-token"); } }).listen(0, "127.0.0.1");
+  context.after(() => { unavailable.close(); failed.close(); });
+  await Promise.all([once(unavailable, "listening"), once(failed, "listening")]);
+  const body = JSON.stringify({ targetUrl: "https://example.com/data", parsePath: "$.status", recipient: `0x${"1".repeat(40)}` });
+  for (const [server, status, code] of [[unavailable, 503, "attestation_unavailable"], [failed, 500, "internal_error"]] as const) {
+    const response = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/verify`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body,
+    });
+    assert.equal(response.status, status);
+    assert.equal(response.headers.get("payment-required"), null);
+    const result = await response.json();
+    assert.equal(result.error.code, code);
+    assert.equal(JSON.stringify(result).includes("secret-internal-token"), false);
+  }
+});
+
+test("HTTP source validation rejects private destinations without quoting, engine work or leaking incoming credentials", async context => {
+  let engineCalls = 0;
+  let observedHeaders: unknown;
+  const server = createApp({ sourcePolicy: sourcePolicy(), verify: (_request, response) => {
+    engineCalls++; observedHeaders = response.locals.preparedSource.headers;
+    response.status(204).end();
+  } }).listen(0, "127.0.0.1");
+  context.after(() => server.close());
+  await once(server, "listening");
+  const address = server.address() as AddressInfo;
+  const post = (targetUrl: string) => fetch("http://127.0.0.1:" + address.port + "/verify", {
+    method: "POST", headers: { "Content-Type": "application/json", Cookie: "private-cookie", Authorization: "Bearer private-session", "PAYMENT-SIGNATURE": "private-payment" },
+    body: JSON.stringify({ targetUrl, parsePath: "$.status", recipient: "0x" + "1".repeat(40) }),
+  });
+  for (const target of ["https://127.0.0.1", "https://[::1]", "https://169.254.169.254"]) {
+    const response = await post(target);
+    assert.equal(response.status, 422);
+    assert.equal(response.headers.get("payment-required"), null);
+    assert.equal((await response.json()).error.paymentState, "not_requested");
+  }
+  assert.equal(engineCalls, 0);
+  assert.equal((await post("https://example.com/data")).status, 204);
+  assert.deepEqual(observedHeaders, { accept: "application/json", "accept-encoding": "identity" });
+  assert.equal(engineCalls, 1);
+});
+
+test("HTTP preparation rate limits use the socket and release no payment challenge", async context => {
+  let engineCalls = 0;
+  const server = createApp({
+    sourcePolicy: sourcePolicy(), requestBudget: new RequestBudget({ requestsPerWindow: 1, windowMs: 60_000, maxIdentities: 10, now: Date.now }),
+    verify: (_request, response) => { engineCalls++; response.status(204).end(); },
+  }).listen(0, "127.0.0.1");
+  context.after(() => server.close());
+  await once(server, "listening");
+  for (const [index, status] of [204, 429].entries()) {
+    const response = await fetch("http://127.0.0.1:" + (server.address() as AddressInfo).port + "/verify", {
+      method: "POST", headers: { "Content-Type": "application/json", "X-Forwarded-For": "8.8.8." + index },
+      body: JSON.stringify({ targetUrl: "https://example.com", parsePath: "$.status", recipient: "0x" + String(index + 1).repeat(40) }),
+    });
+    assert.equal(response.status, status);
+    if (status === 429) {
+      assert.equal(response.headers.get("payment-required"), null);
+      assert.equal(response.headers.get("retry-after"), "5");
+    }
+  }
+  assert.equal(engineCalls, 1);
 });

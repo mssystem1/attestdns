@@ -10,17 +10,17 @@ Desktop and mobile screens, source URL and authenticated-template flows, disclos
 
 ## 2. Repository and API foundation
 
-Status — implemented locally; independent CI qualification pending.
+Status — implemented and independently checked.
 
-Keep product source in `apps/attestdns`, alongside `apps/thesisstamp`. Maintain the separate private `mssystem1/attestdns` repository. Deliver OpenAPI, typed contracts, build, type checking, independent tests and CI. The README must explain host integration and how to run the product from either checkout.
+Keep product source in `apps/attestdns`, alongside `apps/thesisstamp`. Maintain the separate public `mssystem1/attestdns` repository for Primus team assessment. Deliver OpenAPI, typed contracts, build, type checking, independent tests and CI. The README must explain host integration and how to run the product from either checkout.
 
 Acceptance — build and contract tests pass in a clean standalone checkout. CI uses the committed lock file. Product history and PULSE integration boundaries are explicit.
 
-Evidence — `npm run typecheck`, `npm test` and `npm run build` pass in the app folder. Seven tests cover the public contract and real HTTP entry points. The separate private repository is `https://github.com/mssystem1/attestdns`. CI and clean-checkout results will be appended after publishing this milestone.
+Evidence — `npm ci --ignore-scripts`, `npm run typecheck`, `npm test` and `npm run build` pass in a separate standalone checkout. Eight tests cover the public contract and real HTTP entry points, including sanitized unexpected errors. [GitHub Actions run 1](https://github.com/mssystem1/attestdns/actions/runs/50607539690) passed for initial commit `da0b7fb`. The public repository is `https://github.com/mssystem1/attestdns`.
 
 ## 3. Safe HTTPS fetching for caller-supplied URLs
 
-Status — pending.
+Status — in progress. Request-policy implementation and tests are separate from live Primus connection qualification.
 
 Deliver the complete source policy before paid proof execution.
 

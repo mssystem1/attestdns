@@ -2,11 +2,11 @@
 
 AttestDNS is the approved HTTPS attestation product powered by PULSE wallet/funding and x402 payments with Primus zkTLS. Submit a public HTTPS endpoint or a registered template, choose the field or condition to prove, review the disclosure and fee, and receive a verifiable receipt in the connected wallet's history.
 
-The user selected AttestDNS as the product name. Product source lives in `apps/attestdns`, alongside `apps/thesisstamp`. A separate private GitHub repository carries the product and its integration contract. Implemented milestone evidence is maintained in [the 24-milestone plan](docs/MILESTONES.md).
+The user selected AttestDNS as the product name. Product source lives in `apps/attestdns`, alongside `apps/thesisstamp`. The separate public GitHub repository supports Primus team assessment and carries the product and its integration contract. Implemented milestone evidence is maintained in [the 24-milestone plan](docs/MILESTONES.md).
 
 ## Current implementation
 
-Milestone 1's [UI/UX specification](docs/UX.md) and milestone 2's API foundation are implemented locally. Type checking, seven contract/HTTP tests and the server build pass. Independent repository CI qualification is pending. Live Primus proof and funded payment acceptance will have explicit artifacts and statuses as their milestones are delivered.
+Milestone 1's [UI/UX specification](docs/UX.md) and milestone 2's API foundation pass local and clean standalone build checks. The initial GitHub Actions run passed. Milestone 3 implements source policy validation and records the actual Primus transport qualification separately. Live Primus proof and funded payment acceptance will have explicit artifacts and statuses as their milestones are delivered.
 
 ## Local API development
 
@@ -15,6 +15,7 @@ Use Node.js 22. From `apps/attestdns` in PULSE, or from the root of the separate
 ```sh
 npm ci --ignore-scripts
 npm run typecheck
+npm run check:env
 npm test
 npm run build
 npm run dev
@@ -24,9 +25,11 @@ On Windows PowerShell, use `npm.cmd` when the machine's script execution policy 
 
 The Primus dependency is pinned to Core SDK 0.3.9. The initial install skips native-addon install scripts. Headless proof qualification uses the SDK's WASM backend in milestone 4. Run the dedicated qualification before enabling a live endpoint.
 
+Configure `PRIMUS_APP_ID_ATTESTDNS` and `PRIMUS_APP_SECRET_ATTESTDNS` in the workspace `.env` when developing inside PULSE, or in this product's `.env` for a standalone checkout. Process environment values take precedence, followed by the product `.env`, then the PULSE workspace `.env`. AttestDNS loads only its own four environment keys and never falls back to another product's Primus project. `npm run check:env` reports presence and format without printing credentials. Use `ATTESTDNS_HOST` and `ATTESTDNS_PORT` for the API bind address and port. A valid credential format is distinct from a successful live attestation.
+
 ## Separate repository export
 
-The private product repository is [mssystem1/attestdns](https://github.com/mssystem1/attestdns). Export product source from the PULSE app folder into a local checkout of that repository with the allowlisted exporter.
+The public product repository is [mssystem1/attestdns](https://github.com/mssystem1/attestdns). Export product source from the PULSE app folder into a local checkout of that repository with the allowlisted exporter.
 
 ```sh
 npm run export -- --destination /path/to/attestdns-checkout
@@ -88,7 +91,7 @@ Verify Primus's signature and the source, recipient, selectors, conditions, requ
 
 For each private source, check the original signed request metadata and disclosed fields before making a receipt exportable. PULSE verifies wallet ownership for history access. On-chain publication requires an explicit disclosure decision because transaction calldata is public.
 
-The dynamic-URL transport must enforce the approved destination during the actual Primus connection. [Milestone 3](docs/MILESTONES.md#3-safe-https-fetching-for-caller-supplied-urls) contains the agreed DNS, TLS, redirect, credential, resource-limit and source-suspension requirements.
+The dynamic-URL transport must enforce the approved destination during the actual Primus connection. [Milestone 3](docs/MILESTONES.md#3-safe-https-fetching-for-caller-supplied-urls) contains the agreed DNS, TLS, redirect, credential, resource-limit and source-suspension requirements. [Transport qualification](docs/TRANSPORT.md) records the controls implemented before quoting and the remaining connection-level acceptance requirements.
 
 ## PULSE reuse references
 

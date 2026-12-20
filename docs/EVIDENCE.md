@@ -6,20 +6,29 @@ Date — 20 December 2026.
 
 Product — AttestDNS by PULSE x402.
 
-Source — `apps/attestdns` in the PULSE workspace, exported through the allowlisted script into the separate private product repository.
+Source — `apps/attestdns` in the PULSE workspace, exported through the allowlisted script into the separate public product repository for Primus team assessment.
 
 | Check | Result |
 | --- | --- |
 | Desktop/mobile and recovery UX | Specified in `docs/UX.md` |
 | Milestone count | Exactly 24 top-level numbered milestones |
 | `npm run typecheck` | Passed |
-| `npm test` | Passed, 7 tests |
+| `npm test` | Passed, 8 foundation tests |
 | `npm run build` | Passed |
 | HTTP health/catalog/OpenAPI | Covered through a live local HTTP listener |
 | Request/claim errors | Covered before engine invocation |
 | Sensitive malformed JSON body | Excluded from HTTP error response |
 | Initial catalog | Exposes zero live payment rails and unavailable dynamic proof execution |
-| CI on separate repository | Awaiting first push |
+| CI on separate repository | [Run 1 passed](https://github.com/mssystem1/attestdns/actions/runs/50607539690), commit da0b7fb |
+| Standalone dependency/build qualification | Fresh install from committed lock, type check, tests and server build passed |
 | Live Primus proof/payment | Scheduled in their numbered qualification milestones |
 
-Node.js — 22.18.0. Dependencies are pinned in `package.json` and `package-lock.json`. Installation used `npm ci --ignore-scripts` semantics to select WASM qualification instead of running the native addon installer.
+Node.js — 22.18.0. Dependencies are pinned in `package.json` and `package-lock.json`. Initial installation used `npm install --workspaces=false --ignore-scripts`. A separate checkout uses `npm ci --ignore-scripts`. Both select WASM qualification instead of running the native addon installer.
+
+## Milestone 3 request-policy implementation
+
+`npm run typecheck`, `npm test` and `npm run build` pass after the request gate and scoped configuration changes. There are 24 tests in the current suite. Source cases cover canonical bytes, ambiguity, IPv4/IPv6 special-use, mixed DNS answers, request binding, read-only POST profiles, suspended sources, DNSSEC requirements, repeat resolution, cancellation, deadlines, stable errors, bounded rate limits and incoming credential isolation. HTTP tests verify that rejected destinations never reach the quote/proof handler or receive a payment challenge.
+
+`npm run check:env` confirms that `PRIMUS_APP_ID_ATTESTDNS` and `PRIMUS_APP_SECRET_ATTESTDNS` are present with valid formats in the local workspace configuration. Neither value is printed or exported. Existing PULSE Primus keys are not read by AttestDNS.
+
+Actual Primus destination pinning, response limits, redirect/TLS cases and isolated worker acceptance remain unqualified. [TRANSPORT.md](TRANSPORT.md) records the inspected SDK interfaces and exact outstanding requirements. These request-gate tests do not complete milestone 3's transport acceptance.
