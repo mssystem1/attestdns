@@ -39,6 +39,8 @@ Acceptance — an approved public request succeeds on the attestation transport,
 
 Additional implementation — `HttpResponseGuard` now validates the actual Primus HTTP stream and is wired into the public qualification command. Ten guard tests and real guarded proof evidence cover status/content-type checks, redirect rejection, framing, compression rejection, byte/chunk limits, JSON limits and privacy. The guarded public proof passed the existing Base verifier at block `73211379`. See [transport evidence](TRANSPORT.md#implemented-http-stream-guard). This does not mark source IP pinning or worker egress complete. A direct native MPC/Vercel Sandbox transport is proposed for owner approval so launch need not wait for the upstream interface question.
 
+Registered-source policy correction — suspension and DNSSEC requirements now apply to every request on the canonical HTTPS origin, including direct URLs, alternate profile aliases and encoded/different paths. Suspension is rechecked after DNS. Applicable rule IDs/revisions and DNSSEC requirements are bound under `attestdns-https-v2`. Regression tests first reproduced the bypasses, then verified rejection before proof/payment handling, canonical origin validation and stable rule binding.
+
 ## 4. Headless public proof
 
 Status — public SDK and Base verifier qualification implemented; API worker integration remains pending milestone 3's transport acceptance.

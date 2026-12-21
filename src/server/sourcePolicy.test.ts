@@ -110,6 +110,74 @@ test("suspended sources, secret headers and unverifiable DNSSEC never proceed", 
   await assert.rejects(new SourcePolicy({ resolve: async () => ({ ...publicAnswer(), dnssec: "bogus" }) }).prepare(input()), code("source_dnssec_failed"));
 });
 
+test("a registered source suspension cannot be bypassed through its URL or an active profile alias", async () => {
+  let resolutions = 0;
+  const registered: SourceProfile = { ...profile, method: "GET", inputs: z.object({}).strict(), suspended: true };
+  const alias: SourceProfile = { ...registered, id: "alias", templateId: "alias_status", suspended: false };
+  const policy = new SourcePolicy({ profiles: [registered, alias], resolve: async () => { resolutions++; return publicAnswer(); } });
+  for (const request of [
+    input({ targetUrl: "https://example.com/lookup" }),
+    input({ targetUrl: "https://example.com/%6cookup" }),
+    input({ targetUrl: "https://example.com/other" }),
+    input({ targetUrl: "https://example.com/lookup", sourceProfileId: "alias" }),
+    input({ targetUrl: undefined, templateId: "alias_status" }),
+  ]) await assert.rejects(policy.prepare(request), code("source_suspended"));
+  assert.equal(resolutions, 0);
+  await policy.prepare(input({ targetUrl: "https://another.example/lookup" }));
+  assert.equal(resolutions, 1);
+});
+
+test("DNSSEC requirements apply to a registered URL even when no template or an alias is selected", async () => {
+  const registered: SourceProfile = { ...profile, method: "GET", inputs: z.object({}).strict(), requireDnssec: true };
+  const alias: SourceProfile = { ...registered, id: "alias", templateId: "alias_status", requireDnssec: false };
+  const policy = new SourcePolicy({ profiles: [registered, alias], resolve: async () => publicAnswer() });
+  for (const request of [
+    input({ targetUrl: "https://example.com/lookup" }),
+    input({ targetUrl: "https://example.com/%6cookup" }),
+    input({ targetUrl: "https://example.com/other" }),
+    input({ targetUrl: "https://example.com/lookup", sourceProfileId: "alias" }),
+    input({ targetUrl: undefined, templateId: "alias_status" }),
+  ]) await assert.rejects(policy.prepare(request), code("source_dnssec_failed"));
+});
+
+test("registered source origins are canonicalized and malformed origin settings fail without exposing them", async () => {
+  const registered: SourceProfile = { ...profile, origin: "HTTPS://EXAMPLE.COM:443", method: "GET", inputs: z.object({}).strict(), suspended: true };
+  const policy = new SourcePolicy({ profiles: [registered], resolve: async () => publicAnswer() });
+  await assert.rejects(policy.prepare(input({ targetUrl: "https://example.com/other" })), code("source_suspended"));
+  for (const origin of ["https://example.com/path", "https://example.com/?id=private-value", "https://private-value@example.com"])
+    assert.throws(() => new SourcePolicy({ profiles: [{ ...registered, origin }] }), error => {
+      assert.match((error as Error).message, /valid HTTPS origin/);
+      assert.equal((error as Error).message.includes("private-value"), false);
+      return true;
+    });
+});
+
+test("a source suspended while DNS is pending is rejected before request preparation completes", async () => {
+  let suspended = false;
+  const registered: SourceProfile = { ...profile, method: "GET", inputs: z.object({}).strict(), get suspended() { return suspended; } };
+  const policy = new SourcePolicy({ profiles: [registered], resolve: async () => { suspended = true; return publicAnswer(); } });
+  await assert.rejects(policy.prepare(input({ targetUrl: "https://example.com/lookup" })), code("source_suspended"));
+});
+
+test("canonical source rule revisions and DNSSEC requirements are bound even for raw URL requests", async () => {
+  const registered: SourceProfile = { ...profile, method: "GET", inputs: z.object({}).strict(), requireDnssec: true };
+  const alias: SourceProfile = { ...registered, id: "alias", templateId: "alias_status", requireDnssec: false };
+  const request = input({ targetUrl: "https://example.com/lookup" });
+  const resolve = async (): Promise<DnsAnswer> => ({ ...publicAnswer(), dnssec: "secure" });
+  const result = await new SourcePolicy({ profiles: [registered, alias], resolve }).prepare(request);
+  const reordered = await new SourcePolicy({ profiles: [alias, registered], resolve }).prepare(request);
+  assert.equal(result.requestHash, reordered.requestHash);
+  assert.deepEqual(result.sourceRules, [
+    { id: "alias", revision: "1", requireDnssec: false }, { id: "records", revision: "1", requireDnssec: true },
+  ]);
+  assert.equal(Object.isFrozen(result.sourceRules), true);
+  assert.equal(Object.isFrozen(result.sourceRules[0]), true);
+  for (const change of [{ revision: "2" }, { requireDnssec: false }]) {
+    const changed = await new SourcePolicy({ profiles: [{ ...registered, ...change }, alias], resolve }).prepare(request);
+    assert.notEqual(changed.requestHash, result.requestHash);
+  }
+});
+
 test("DNS is checked anew per preparation and private rebinding answers are rejected", async () => {
   let calls = 0;
   const policy = new SourcePolicy({ resolve: async () => ++calls === 1 ? publicAnswer() : {

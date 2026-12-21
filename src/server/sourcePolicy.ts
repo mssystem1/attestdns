@@ -6,7 +6,7 @@ import ipaddr from "ipaddr.js";
 import type { z } from "zod";
 import { requestedClaims, type Claim, type VerifyRequest } from "../shared/contracts.js";
 
-export const sourcePolicyVersion = "attestdns-https-v1";
+export const sourcePolicyVersion = "attestdns-https-v2";
 
 const messages = {
   source_invalid_url: "Use an unambiguous HTTPS URL on port 443 without credentials or a fragment.",
@@ -131,7 +131,14 @@ export interface SourceProfile {
   readonly body?: (inputs: Readonly<Record<string, string>>) => string;
   readonly headers?: Readonly<Record<string, string>>;
   readonly requireDnssec?: boolean;
+  /** Suspends the source origin for direct URLs and profile aliases as well. */
   readonly suspended?: boolean;
+}
+
+export interface AppliedSourceRule {
+  readonly id: string;
+  readonly revision: string;
+  readonly requireDnssec: boolean;
 }
 
 export interface PreparedSource {
@@ -148,6 +155,7 @@ export interface PreparedSource {
   readonly templateId?: string;
   readonly profileId?: string;
   readonly profileRevision?: string;
+  readonly sourceRules: ReadonlyArray<Readonly<AppliedSourceRule>>;
   readonly credentialRef?: string;
   readonly addresses: DnsAnswer["addresses"];
   readonly dnssec: DnsAnswer["dnssec"];
@@ -177,13 +185,21 @@ export class SourcePolicy {
   private active = 0;
   private readonly options: Required<Pick<SourcePolicyOptions, "resolve" | "now" | "timeoutMs" | "maxConcurrent">>;
   private readonly profiles: ReadonlyArray<SourceProfile>;
+  private readonly profileOrigins: ReadonlyMap<SourceProfile, string>;
 
   constructor(options: SourcePolicyOptions = {}) {
     this.options = { resolve: options.resolve ?? resolveSource, now: options.now ?? Date.now,
       timeoutMs: options.timeoutMs ?? 4_000, maxConcurrent: options.maxConcurrent ?? 16 };
     if (!Number.isSafeInteger(this.options.maxConcurrent) || this.options.maxConcurrent < 1 ||
       !Number.isSafeInteger(this.options.timeoutMs) || this.options.timeoutMs < 1) throw new Error("Invalid source validation budget");
-    this.profiles = options.profiles ?? [];
+    this.profiles = Object.freeze([...(options.profiles ?? [])]);
+    this.profileOrigins = new Map(this.profiles.map(profile => {
+      try {
+        const origin = canonicalSourceUrl(profile.origin);
+        if (origin.pathname !== "/" || origin.search) throw new Error();
+        return [profile, origin.origin] as const;
+      } catch { throw new Error("Use a valid HTTPS origin for each registered source profile."); }
+    }));
     const keys = this.profiles.map(profile => profile.id);
     const templates = this.profiles.flatMap(profile => profile.templateId ? [profile.templateId] : []);
     if (new Set(keys).size !== keys.length || new Set(templates).size !== templates.length) throw new Error("Duplicate source profile");
@@ -228,7 +244,14 @@ export class SourcePolicy {
     }
     const inputs = Object.freeze(parsedInputs?.success ? parsedInputs.data : {});
     const url = canonicalSourceUrl(request.targetUrl ?? profile!.resolveUrl(inputs));
-    if (profile && (url.origin !== profile.origin || !profile.allowsUrl(url))) throw new SourcePolicyError("source_profile_required");
+    if (profile && (url.origin !== this.profileOrigins.get(profile) || !profile.allowsUrl(url))) throw new SourcePolicyError("source_profile_required");
+    // Source suspension and DNS authenticity concern the origin, including encoded/alternate paths.
+    const activeSourceRules = () => {
+      const applicable = this.profiles.filter(item => this.profileOrigins.get(item) === url.origin);
+      if (applicable.some(item => item.suspended)) throw new SourcePolicyError("source_suspended", 503);
+      return applicable;
+    };
+    activeSourceRules();
     const headers: Record<string, string> = { accept: "application/json", "accept-encoding": "identity" };
     for (const [name, value] of Object.entries(profile?.headers ?? {})) {
       const key = name.toLowerCase();
@@ -252,19 +275,25 @@ export class SourcePolicy {
       throw new SourcePolicyError("source_dns_failed", 502);
     }
     signal.throwIfAborted();
+    // A source may have been suspended while the asynchronous resolver was running.
+    const applicable = activeSourceRules();
     if (!answer.addresses.length || answer.addresses.length > 64) throw new SourcePolicyError("source_dns_failed", 502);
     for (const item of answer.addresses) {
       if (isIP(item.address) !== item.family || !isPublicDestination(item.address)) throw new SourcePolicyError("source_forbidden_destination");
       if (!Number.isFinite(item.ttl) || item.ttl < 0) throw new SourcePolicyError("source_dns_failed", 502);
     }
-    if (answer.dnssec === "bogus" || (profile?.requireDnssec && answer.dnssec !== "secure")) {
+    if (answer.dnssec === "bogus" || (applicable.some(item => item.requireDnssec) && answer.dnssec !== "secure")) {
       throw new SourcePolicyError("source_dnssec_failed", 502);
     }
+    const sourceRules = Object.freeze(applicable.map(item => Object.freeze({
+      id: item.id, revision: item.revision, requireDnssec: item.requireDnssec === true,
+    })).sort((left, right) => left.id < right.id ? -1 : left.id > right.id ? 1 : 0));
     const claims = Object.freeze(requestedClaims(request).map(claim => Object.freeze({ ...claim })));
     const binding = {
       policyVersion: sourcePolicyVersion, url: url.href, method: request.method, headers, body, claims,
       recipient: request.recipient.toLowerCase(), verifierNetwork: request.verifierNetwork,
       templateId: request.templateId, profileId: profile?.id, profileRevision: profile?.revision,
+      sourceRules,
       credentialRef: request.credentialRef, redirectPolicy: "reject" as const,
     } as const;
     const validatedAt = this.options.now();

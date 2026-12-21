@@ -70,3 +70,11 @@ The fixed public source produced the [guarded original proof](evidence/primus-ht
 HTTP status, content type and byte counts in this evidence are observations by the guard, separate from the original Primus-signed fields. This does not qualify private sources, native MPC or actual connection IP pinning. The proposed native MPC/Vercel Sandbox path requires owner approval and live connection-policy tests before activation.
 
 The updated, reproducible `npm run qualify:primus` command also passed with the guard enabled: SDK signature and exact selected fields were valid, Base accepted the proof at block `73212443`, and changed proof data caused a contract revert. That run observed HTTP 200, 1,119 wire bytes and 83 body bytes. Its original operator artifact is retained in ignored `.pulse/qualification/`. No wallet transaction or payment settlement occurred.
+
+## Registered-source scope enforcement
+
+Three regression cases first reproduced a bypass of suspension/DNSSEC requirements through direct URLs or aliases, and suspension becoming active during DNS resolution. The source gate now applies registered source-security rules to the canonical HTTPS origin, covering encoded/different paths, and rechecks suspension after DNS. Rule revisions and DNSSEC requirements are included in request binding under `attestdns-https-v2`, with a deterministic order independent of registry insertion order.
+
+Six added tests cover the reproduced cases, canonical origin validation, immutable policy binding and the real HTTP entry point. A suspended direct URL receives a structured 503 with `paymentState: not_requested`, no payment challenge, no DNS work and no call to the proof/payment handler. These are request-policy tests; actual direct source connection acceptance remains separate and incomplete.
+
+The final standalone run passes all 54 tests, type checking and the server build.

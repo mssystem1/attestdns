@@ -12,6 +12,8 @@ Preparation has a configurable deadline and concurrency bound. DNS cancellation 
 
 The Node resolver does not expose authenticated DNSSEC status. Profiles requiring DNSSEC remain unavailable under this resolver. A validating resolver adapter must return an authenticated `secure` result before those profiles can proceed. A caller cannot set this result in the HTTP body.
 
+Source suspension and DNSSEC requirements follow the canonical HTTPS origin. They apply across templates, direct URLs, profile aliases and alternate or percent-encoded paths on that origin. Profile origin configuration is normalized and validated at construction. Suspension is checked both before and after asynchronous DNS work. Other origins are unaffected. Policy version `attestdns-https-v2` binds the sorted applicable source-rule IDs, revisions and DNSSEC requirements into the immutable request hash, including direct URL requests.
+
 ## Actual connection requirement
 
 DNS checks in this gate do not pin the later Primus connection. Live dynamic-URL execution remains unavailable until the production transport passes the following acceptance evidence.

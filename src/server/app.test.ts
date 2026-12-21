@@ -5,6 +5,7 @@ import type { AddressInfo } from "node:net";
 import { createApp } from "./app.js";
 import { SourcePolicy } from "./sourcePolicy.js";
 import { RequestBudget } from "./requestBudget.js";
+import { z } from "zod";
 
 const sourcePolicy = () => new SourcePolicy({ resolve: async () => ({
   addresses: [{ address: "93.184.215.14", family: 4, ttl: 30 }], dnssec: "unavailable",
@@ -109,4 +110,31 @@ test("HTTP preparation rate limits use the socket and release no payment challen
     }
   }
   assert.equal(engineCalls, 1);
+});
+
+test("a raw URL cannot bypass a registered source suspension or trigger a payment challenge", async context => {
+  let engineCalls = 0;
+  let dnsCalls = 0;
+  const policy = new SourcePolicy({
+    profiles: [{ id: "records", revision: "1", templateId: "record_status", origin: "https://example.com",
+      method: "GET", readOnly: true, inputs: z.object({}).strict(), resolveUrl: () => "https://example.com/lookup",
+      allowsUrl: url => url.pathname === "/lookup", suspended: true }],
+    resolve: async () => { dnsCalls++; return { addresses: [{ address: "93.184.215.14", family: 4, ttl: 30 }], dnssec: "unavailable" }; },
+  });
+  const server = createApp({ sourcePolicy: policy, verify: (_request, response) => {
+    engineCalls++; response.status(402).setHeader("PAYMENT-REQUIRED", "should-never-be-reached"); response.end();
+  } }).listen(0, "127.0.0.1");
+  context.after(() => server.close());
+  await once(server, "listening");
+  const response = await fetch("http://127.0.0.1:" + (server.address() as AddressInfo).port + "/verify", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ targetUrl: "https://example.com/lookup", parsePath: "$.status", recipient: "0x" + "1".repeat(40) }),
+  });
+  assert.equal(response.status, 503);
+  assert.equal(response.headers.get("payment-required"), null);
+  const payload = await response.json();
+  assert.equal(payload.error.code, "source_suspended");
+  assert.equal(payload.error.paymentState, "not_requested");
+  assert.equal(dnsCalls, 0);
+  assert.equal(engineCalls, 0);
 });
