@@ -6,7 +6,7 @@ The user selected AttestDNS as the product name. Product source lives in `apps/a
 
 ## Current implementation
 
-Milestones 1–3 are complete: [UI/UX specification](docs/UX.md), API foundation and the approved application source checks. A clean standalone checkout passes 104 tests, type checking, server build and the full SDK import. Public reveal/predicate proofs verify with the pinned SDK and the existing Base verifier; modified data is rejected. The latest [source-screened and stream-guarded proof](docs/evidence/primus-source-policy.json) passed Base verification at block `73340083`. API worker wiring, authenticated sources, settlement and the fully wired browser remain in their subsequent milestones. The API currently advertises no live paid rail.
+Milestones 1–3 are complete: [UI/UX specification](docs/UX.md), API foundation and the approved application source checks. A clean standalone checkout passes 106 tests, type checking, server build and the full SDK import. Public reveal/predicate proofs verify with the pinned SDK and the existing Base verifier; modified data is rejected. The latest [source-screened and stream-guarded proof](docs/evidence/primus-source-policy.json) passed Base verification at block `73340083`. API worker wiring, authenticated sources, settlement and the fully wired browser remain in their subsequent milestones. The API currently advertises no live paid rail.
 
 ## Local API development
 
@@ -46,6 +46,8 @@ The qualification command also requires the actual Primus HTTP stream to pass `H
 Core SDK 0.3.9 uses empty `parseType` strings in these signed artifacts. Reveal values appear in `data`. Successful equality and threshold assertions are carried in signed `attConditions`, with `data` equal to `{}`. The product's policy validator checks that exact representation. It does not invent boolean data fields or edit the signed artifact. Receipt exports require exact selectors, context, lifetime, signed request metadata, condition operators/values and disclosure keys.
 
 [Configuration ownership](docs/CONFIGURATION.md) maps PULSE's actual facilitator, RPC, payment and persistence variables to milestones 8, 9, 13 and 19–22. The standalone product now loads explicit Base payment candidate settings and shared CDP provider credentials. `npm run check:payments` checks Base/native USDC and authenticated facilitator support without submitting a buyer payment or enabling a paid rail. It passed against the real provider; quote execution, settlement and the funded zero-ETH E2E test remain pending. Other payment adapters and persistence retain their milestone gates. [Contract requirements](docs/CONTRACTS.md) distinguishes existing Primus verification from optional consumer-specific sponsored publication.
+
+Configure the fee in real USDC with `ATTESTDNS_PRICE_USDC=0.01`. The app converts it exactly to atomic units internally. `ATTESTDNS_PAYMENT_TIMEOUT_SECONDS=300` means a five-minute quote/payment authorization expiry; this setting remains in seconds.
 
 ## Separate repository export
 

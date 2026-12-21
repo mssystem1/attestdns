@@ -111,3 +111,9 @@ The pinned SDK returns an empty `request.header` field even when the service sup
 The updated dependency lock was installed cleanly in both the app and the standalone checkout. Native addon scripts remain disabled and the Core SDK remains pinned to 0.3.9. The runtime-only dependency audit (`--omit=dev`) reports zero high/critical findings, 15 low and two moderate; this is not a claim about development dependencies or completion of milestone 11.
 
 Paid HTTP execution, durable job/payment recovery, authenticated-source coverage and browser/agent E2E acceptance retain their numbered milestones. Milestone 3 no longer waits for an upstream connection-pinning API.
+
+## USDC fee configuration
+
+At the owner's request, `ATTESTDNS_PRICE_USDC` replaces the atomic-unit environment setting. The configured `0.01` converts exactly to `10000` for x402. Inputs with more than six decimal places, scientific notation, non-positive prices or values beyond the configured amount bound are rejected without rounding. A legacy atomic-only configuration cannot become an unintended whole-USDC fee. `ATTESTDNS_PAYMENT_TIMEOUT_SECONDS=300` remains in seconds, as requested; it is a five-minute payment expiry.
+
+The expanded suite passes 106 tests, including smallest-unit, trailing-zero, large exact amount and legacy-setting cases, plus type checking and server build. The workspace `.env` was migrated preserving the 0.01-USDC fee and every unrelated value. No payment or wallet transaction was submitted for this change.

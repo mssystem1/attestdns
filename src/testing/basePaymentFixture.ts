@@ -12,7 +12,7 @@ import { SourcePolicy } from "../server/sourcePolicy.js";
 const cdpKey = generateKeyPairSync("ed25519").privateKey.export({ format: "jwk" });
 const cdpSecret = Buffer.concat([Buffer.from(cdpKey.d!, "base64url"), Buffer.from(cdpKey.x!, "base64url")]).toString("base64");
 export const fixturePaymentConfiguration = readBasePaymentConfiguration({
-  ATTESTDNS_ENABLED_NETWORKS: "base", ATTESTDNS_PAY_TO_ADDRESS: "0x" + "2".repeat(40), ATTESTDNS_PRICE_ATOMIC: "10000",
+  ATTESTDNS_ENABLED_NETWORKS: "base", ATTESTDNS_PAY_TO_ADDRESS: "0x" + "2".repeat(40), ATTESTDNS_PRICE_USDC: "0.01",
   CDP_API_KEY_ID: "fixture-only", CDP_API_KEY_SECRET: cdpSecret,
 })!;
 

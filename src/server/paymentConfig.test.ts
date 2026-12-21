@@ -7,7 +7,7 @@ import { basePaymentIdentity, PaymentConfigurationError, readBasePaymentConfigur
 const key = generateKeyPairSync("ed25519").privateKey.export({ format: "jwk" });
 const testCdpSecret = Buffer.concat([Buffer.from(key.d!, "base64url"), Buffer.from(key.x!, "base64url")]).toString("base64");
 const environment = {
-  ATTESTDNS_ENABLED_NETWORKS: "base", ATTESTDNS_PAY_TO_ADDRESS: "0x" + "1".repeat(40), ATTESTDNS_PRICE_ATOMIC: "10000",
+  ATTESTDNS_ENABLED_NETWORKS: "base", ATTESTDNS_PAY_TO_ADDRESS: "0x" + "1".repeat(40), ATTESTDNS_PRICE_USDC: "0.01",
   CDP_API_KEY_ID: "fixture-key-id", CDP_API_KEY_SECRET: testCdpSecret,
 };
 const field = (expected: string) => (error: unknown) => error instanceof PaymentConfigurationError && error.field === expected;
@@ -19,7 +19,7 @@ test("shared PULSE settings never implicitly enable product fees or choose the p
   assert.throws(() => readBasePaymentConfiguration({ ...environment, ATTESTDNS_PAY_TO_ADDRESS: undefined, ...shared }), field("ATTESTDNS_PAY_TO_ADDRESS"));
 });
 
-test("explicit Base configuration preserves exact atomic prices and matches PULSE native USDC metadata", () => {
+test("explicit Base configuration converts the USDC fee exactly and matches PULSE native USDC metadata", () => {
   const config = readBasePaymentConfiguration(environment)!;
   assert.equal(config.chainId, 8453);
   assert.equal(config.asset.address, basePaymentIdentity.asset.address);
@@ -29,15 +29,29 @@ test("explicit Base configuration preserves exact atomic prices and matches PULS
   assert.equal(Object.isFrozen(config), true);
   assert.equal(Object.isFrozen(config.cdp), true);
   assert.equal(Object.isFrozen(config.rpcUrls), true);
-  assert.equal(readBasePaymentConfiguration({ ...environment, ATTESTDNS_PRICE_ATOMIC: "9007199254740993" })!.amount, "9007199254740993");
+  assert.equal(readBasePaymentConfiguration({ ...environment, ATTESTDNS_PRICE_USDC: "9007199254.740993" })!.amount, "9007199254740993");
   assert.equal(readConfiguration(environment).basePayment!.amount, "10000");
 });
 
-test("unqualified networks, missing or zero recipients, invalid atomic prices and lifetimes fail with field names", () => {
+test("unqualified networks, missing or zero recipients, invalid USDC prices and lifetimes fail with field names", () => {
   for (const input of ["arbitrum", "base,xlayer", "eip155:8453"]) assert.throws(() => readBasePaymentConfiguration({ ...environment, ATTESTDNS_ENABLED_NETWORKS: input }), field("ATTESTDNS_ENABLED_NETWORKS"));
   for (const input of ["", "0x" + "0".repeat(40), "invalid-recipient"]) assert.throws(() => readBasePaymentConfiguration({ ...environment, ATTESTDNS_PAY_TO_ADDRESS: input }), field("ATTESTDNS_PAY_TO_ADDRESS"));
-  for (const input of ["", "0", "-1", "0.01", "1e4", "010000", "1".repeat(31)]) assert.throws(() => readBasePaymentConfiguration({ ...environment, ATTESTDNS_PRICE_ATOMIC: input }), field("ATTESTDNS_PRICE_ATOMIC"));
+  for (const input of ["", "0", "0.000000", "-1", "0.0000001", "1.0000000", "1e-2", "00.01", ".01", "0.", "+0.01", "NaN", "Infinity", "1".repeat(25)]) {
+    assert.throws(() => readBasePaymentConfiguration({ ...environment, ATTESTDNS_PRICE_USDC: input }), field("ATTESTDNS_PRICE_USDC"));
+  }
   for (const input of ["0", "29", "901", "NaN", "300.1", "1e2"]) assert.throws(() => readBasePaymentConfiguration({ ...environment, ATTESTDNS_PAYMENT_TIMEOUT_SECONDS: input }), field("ATTESTDNS_PAYMENT_TIMEOUT_SECONDS"));
+});
+
+test("human-readable USDC prices preserve smallest units, trailing zeros and the bounded maximum", () => {
+  for (const [price, amount] of [
+    ["0.000001", "1"], ["0.01", "10000"], ["0.010000", "10000"], ["0.1", "100000"],
+    ["1", "1000000"], ["1.234567", "1234567"], ["9".repeat(24) + ".999999", "9".repeat(30)],
+  ]) assert.equal(readBasePaymentConfiguration({ ...environment, ATTESTDNS_PRICE_USDC: price })!.amount, amount);
+});
+
+test("a legacy atomic price cannot silently become a whole-USDC price", () => {
+  assert.throws(() => readBasePaymentConfiguration({ ...environment, ATTESTDNS_PRICE_USDC: undefined,
+    ...{ ATTESTDNS_PRICE_ATOMIC: "10000" } }), field("ATTESTDNS_PRICE_USDC"));
 });
 
 test("CDP credentials are confined to the production facilitator endpoint", () => {

@@ -16,8 +16,8 @@ These settings are implemented. They configure the payment candidate; they do no
 | --- | --- |
 | `ATTESTDNS_ENABLED_NETWORKS` | Empty by default. Only `base` is accepted at this stage. Other rails remain in milestones 19–22. |
 | `ATTESTDNS_PAY_TO_ADDRESS` | Explicit nonzero payment recipient, required when Base is selected. Shared PULSE `PAY_TO_ADDRESS` is not inherited. |
-| `ATTESTDNS_PRICE_ATOMIC` | Positive integer string, at most 30 digits. `10000` represents 0.01 native USDC. No floating-point conversion or implicit live price. |
-| `ATTESTDNS_PAYMENT_TIMEOUT_SECONDS` | Authorization lifetime candidate, 30–900 seconds; default 300. |
+| `ATTESTDNS_PRICE_USDC` | Fee in real USDC, for example `0.01`. Positive decimal with at most six fractional digits. Exact integer conversion produces x402 atomic units (`0.01` → `10000`); extra precision is rejected rather than rounded. Replaces `ATTESTDNS_PRICE_ATOMIC`. |
+| `ATTESTDNS_PAYMENT_TIMEOUT_SECONDS` | Quote/payment authorization expiry in seconds, 30–900; default `300` = five minutes. It allows time for the wallet prompt, proof generation and settlement. |
 | `ATTESTDNS_PUBLIC_ORIGIN` | Canonical HTTPS service origin; default `https://ai-pulse.tech`. The quote resource is `/attestdns/api/verify`. No credentials, query, fragment, alternate port or non-root path. |
 | `CDP_FACILITATOR_URL` | Only `https://api.cdp.coinbase.com/platform/v2/x402` is permitted, with an optional trailing slash. Credentials cannot be directed to an arbitrary host/path. |
 | `CDP_API_KEY_ID`, `CDP_API_KEY_SECRET` | Existing PULSE CDP credentials. Supports the existing 64-byte Ed25519 and P-256 PKCS8 PEM formats, including escaped PEM newlines. |
@@ -57,7 +57,9 @@ AttestDNS owns its fee, recipient, enabled-rail policy, quote lifetime, service 
 
 `createBasePaymentQuote(configuration, source, idempotencyKey, now?)` binds the prepared request hash and recipient to exact Base/native-USDC terms and a canonical resource URL. `verifyBasePayment(...)` checks the standard x402 v2 envelope, authorization fields and expiry, then calls a verification-only CDP adapter using the unchanged PULSE authentication helper. It accepts the facilitator-verified payer as identity and returns a stable authorization identity for milestone 9's atomic claim. It does not infer ownership from the receipt recipient or call `/settle`.
 
-Ten payment tests and six provider HTTP tests cover standard off-chain authorization, altered financial/resource/request terms, malformed numbers, expiry, identity, duplicate authorization identity, immutable inputs, provider declines, authentication, redacted errors, redirects, byte/deadline limits and cancellation. Seven configuration tests include canonical origin validation. PULSE's installed x402 2.20.0 client also produced an authorization accepted by the product's x402 2.34.0 adapter with an independently valid typed signature; this local interoperability check submitted no provider request or transaction. Actual payment and recovery acceptance remain milestones 8 and 9.
+Ten payment tests and six provider HTTP tests cover standard off-chain authorization, altered financial/resource/request terms, malformed numbers, expiry, identity, duplicate authorization identity, immutable inputs, provider declines, authentication, redacted errors, redirects, byte/deadline limits and cancellation. Nine configuration tests include canonical origins, exact USDC conversion, precision bounds and rejection of a legacy atomic-only setting. PULSE's installed x402 2.20.0 client also produced an authorization accepted by the product's x402 2.34.0 adapter with an independently valid typed signature; this local interoperability check submitted no provider request or transaction. Actual payment and recovery acceptance remain milestones 8 and 9.
+
+Set `ATTESTDNS_PRICE_USDC=0.01` for a 0.01-USDC fee. The API still uses the standard x402 atomic amount `10000`; conversion uses integer arithmetic. Update the old environment key to `ATTESTDNS_PRICE_USDC` rather than placing `0.01` under a key named `ATTESTDNS_PRICE_ATOMIC`. The workspace configuration was migrated without changing the effective fee or other environment values. `ATTESTDNS_PAYMENT_TIMEOUT_SECONDS=300` remains in seconds at the owner's direction.
 
 ## Provider and asset mapping
 

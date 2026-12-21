@@ -4,7 +4,7 @@ import { paymentOptionSchema } from "../shared/contracts.js";
 import { readVerifierRpcUrls, type VerifierEnvironment } from "./verifierConfig.js";
 
 export const paymentEnvironmentNames = [
-  "ATTESTDNS_ENABLED_NETWORKS", "ATTESTDNS_PAY_TO_ADDRESS", "ATTESTDNS_PRICE_ATOMIC", "ATTESTDNS_PAYMENT_TIMEOUT_SECONDS", "ATTESTDNS_PUBLIC_ORIGIN",
+  "ATTESTDNS_ENABLED_NETWORKS", "ATTESTDNS_PAY_TO_ADDRESS", "ATTESTDNS_PRICE_USDC", "ATTESTDNS_PAYMENT_TIMEOUT_SECONDS", "ATTESTDNS_PUBLIC_ORIGIN",
   "CDP_FACILITATOR_URL", "CDP_API_KEY_ID", "CDP_API_KEY_SECRET",
 ] as const;
 export type PaymentEnvironment = Partial<Record<typeof paymentEnvironmentNames[number], string>> & VerifierEnvironment;
@@ -85,8 +85,12 @@ export function readBasePaymentConfiguration(environment: PaymentEnvironment): R
   if (!networks.length) return undefined;
   const recipient = environment.ATTESTDNS_PAY_TO_ADDRESS?.trim();
   if (!recipient || !isAddress(recipient) || /^0x0{40}$/i.test(recipient)) throw new PaymentConfigurationError("ATTESTDNS_PAY_TO_ADDRESS");
-  const amount = environment.ATTESTDNS_PRICE_ATOMIC?.trim();
-  if (!paymentOptionSchema.shape.amount.safeParse(amount).success) throw new PaymentConfigurationError("ATTESTDNS_PRICE_ATOMIC");
+  const price = environment.ATTESTDNS_PRICE_USDC?.trim();
+  if (!/^(?:0|[1-9]\d{0,23})(?:\.\d{1,6})?$/.test(price ?? "")) throw new PaymentConfigurationError("ATTESTDNS_PRICE_USDC");
+  const [whole, fraction = ""] = price!.split(".");
+  // USDC has six decimals. Convert strings exactly; never round a floating-point price.
+  const amount = (BigInt(whole!) * 1_000_000n + BigInt(fraction.padEnd(6, "0"))).toString();
+  if (!paymentOptionSchema.shape.amount.safeParse(amount).success) throw new PaymentConfigurationError("ATTESTDNS_PRICE_USDC");
   const timeout = environment.ATTESTDNS_PAYMENT_TIMEOUT_SECONDS?.trim() ?? "300";
   if (!/^[0-9]+$/.test(timeout) || Number(timeout) < 30 || Number(timeout) > 900) throw new PaymentConfigurationError("ATTESTDNS_PAYMENT_TIMEOUT_SECONDS");
   let publicOrigin: string;
@@ -96,5 +100,5 @@ export function readBasePaymentConfiguration(environment: PaymentEnvironment): R
     if (url.protocol !== "https:" || url.username || url.password || url.port || url.pathname !== "/" || url.search || input.includes("#")) throw new Error();
     publicOrigin = url.origin;
   } catch { throw new PaymentConfigurationError("ATTESTDNS_PUBLIC_ORIGIN"); }
-  return Object.freeze({ ...readBaseProviderConfiguration(environment), publicOrigin, payTo: getAddress(recipient), amount: amount!, maxTimeoutSeconds: Number(timeout) });
+  return Object.freeze({ ...readBaseProviderConfiguration(environment), publicOrigin, payTo: getAddress(recipient), amount, maxTimeoutSeconds: Number(timeout) });
 }
