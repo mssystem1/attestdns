@@ -57,7 +57,7 @@ export function createApp(options: {
     });
   }, options.verify ?? ((_request, response) => {
     response.status(503).json({ error: {
-      code: "attestation_unavailable", message: "The attestation service is awaiting source and payment qualification.",
+      code: "attestation_unavailable", message: "Attestation execution and payment settlement are not configured yet.",
       requestId: response.locals.requestId, retryable: true, paymentState: "not_requested",
     } });
   }));

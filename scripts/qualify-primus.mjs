@@ -7,10 +7,11 @@ import { attestationSchema, verifyThroughPrimusContract } from "../dist/server/p
 import { loadProductEnvironment, readPrimusCredentials } from "../dist/server/config.js";
 import { readVerifierConfiguration } from "../dist/server/verifierConfig.js";
 import { HttpResponseGuard, sdkResponseChunk, defaultHttpResponseLimits } from "../dist/server/httpResponseGuard.js";
-import { SourcePolicyError } from "../dist/server/sourcePolicy.js";
+import { SourcePolicy, SourcePolicyError } from "../dist/server/sourcePolicy.js";
+import { verifyRequestSchema } from "../dist/shared/contracts.js";
 
 // Operator-only SDK qualification against a fixed public JSON test record.
-// This command is never mounted as a caller-supplied URL API or used to bypass a live transport gate.
+// Runs the application source policy and standard SDK together; it is not a paid HTTP endpoint.
 const source = "https://jsonplaceholder.typicode.com/todos/1";
 const recipient = "0x1111111111111111111111111111111111111111";
 const falsePredicates = process.argv.includes("--false-predicates");
@@ -29,6 +30,13 @@ const comparisons = [
   { field: "title", op: "STREQ", value: falsePredicates ? "does-not-match-the-test-record" : "delectus aut autem" },
   { field: "taskId", op: ">=", value: falsePredicates ? "2" : "1" },
 ];
+const sourceRequest = verifyRequestSchema.parse({
+  targetUrl: source, recipient,
+  claims: selectors.map((selector, index) => ({ name: selector.keyName, path: selector.parsePath,
+    operation: scenario === "reveal" ? "reveal" : index === 0 ? "equals" : "gte",
+    ...(scenario === "reveal" ? {} : { value: comparisons[index].value }),
+  })),
+});
 
 if (process.argv.includes("--worker")) {
   let sdk;
@@ -46,9 +54,20 @@ if (process.argv.includes("--worker")) {
     if (await sdk.init(credentials.appId, credentials.appSecret, { backend, concurrency: 1, logLevel: "error" }) === false) {
       throw Object.assign(new Error(), { code: "init_rejected" });
     }
-    const request = sdk.generateRequestParams({ url: source, method: "GET", header: {}, body: "" }, selectors, recipient);
+    stage = "source_validation";
+    process.send?.({ kind: "stage", stage });
+    // Revalidate after initialization, immediately before handing the source to Primus.
+    const prepared = await new SourcePolicy().prepare(sourceRequest);
+    if (prepared.destinationExpiresAt <= Date.now()) throw new SourcePolicyError("source_dns_failed", 502);
+    const sourceValidation = { policyVersion: prepared.policyVersion, requestHash: prepared.requestHash,
+      dnssec: prepared.dnssec, validatedAt: prepared.validatedAt, destinationExpiresAt: prepared.destinationExpiresAt,
+      addressFamilies: [...new Set(prepared.addresses.map(address => address.family))].sort(),
+    };
+    const request = sdk.generateRequestParams({ url: prepared.url, method: prepared.method,
+      header: { ...prepared.headers }, body: prepared.body }, selectors, recipient);
     request.setAttMode({ algorithmType });
-    request.setAdditionParams(JSON.stringify({ attestdnsQualification: nonce }));
+    request.setAdditionParams(JSON.stringify({ attestdnsQualification: nonce,
+      requestHash: prepared.requestHash, sourcePolicyVersion: prepared.policyVersion }));
     if (process.argv.includes("--ecdsa")) request.setSslCipher("ECDHE-ECDSA-AES128-GCM-SHA256");
     if (scenario === "predicates") request.setAttConditions([comparisons]);
     stage = "attestation";
@@ -78,8 +97,8 @@ if (process.argv.includes("--worker")) {
     const candidateFolder = fileURLToPath(new URL("../.pulse/qualification/", import.meta.url));
     await mkdir(candidateFolder, { recursive: true });
     await writeFile(path.join(candidateFolder, nonce + ".candidate.json"),
-      JSON.stringify({ scenario, source, backend, algorithmType, sdkSignatureValid: true, response, proof }, null, 2), { mode: 0o600 });
-    outcome = { kind: "proof", response, proof };
+      JSON.stringify({ scenario, source, backend, algorithmType, sdkSignatureValid: true, sourceValidation, response, proof }, null, 2), { mode: 0o600 });
+    outcome = { kind: "proof", response, sourceValidation, proof };
   } catch (error) {
     const rawCode = error?.code;
     const code = error instanceof SourcePolicyError ? error.code :
@@ -95,12 +114,16 @@ if (process.argv.includes("--worker")) {
   if (scenario === "predicates") args.push("--predicates");
   if (falsePredicates) args.push("--false-predicates");
   if (process.argv.includes("--ecdsa")) args.push("--ecdsa");
-  const child = fork(fileURLToPath(import.meta.url), args, {
-    stdio: ["ignore", "ignore", "ignore", "ipc"], windowsHide: true,
-    execArgv: ["--max-old-space-size=256"],
-  });
+  let child;
   try {
-    const { proof, response } = await new Promise((resolve, reject) => {
+    // Reject invalid sources before SDK initialization or any proof/payment work.
+    console.info(JSON.stringify({ stage: "source_preflight", scenario }));
+    const prepared = await new SourcePolicy().prepare(sourceRequest);
+    child = fork(fileURLToPath(import.meta.url), args, {
+      stdio: ["ignore", "ignore", "ignore", "ipc"], windowsHide: true,
+      execArgv: ["--max-old-space-size=256"],
+    });
+    const { proof, response, sourceValidation } = await new Promise((resolve, reject) => {
       const deadline = setTimeout(() => { child.kill(); reject(new Error("qualification_deadline")); }, 125_000);
       function finish(error, value) {
         clearTimeout(deadline);
@@ -109,7 +132,7 @@ if (process.argv.includes("--worker")) {
       child.on("error", () => finish(new Error("qualification_process_failed")));
       child.on("exit", code => { if (code !== 0) finish(new Error("qualification_process_exit")); });
       child.on("message", message => {
-        if (message?.kind === "stage" && ["initialization", "attestation"].includes(message.stage)) {
+        if (message?.kind === "stage" && ["initialization", "source_validation", "attestation"].includes(message.stage)) {
           console.info(JSON.stringify({ stage: message.stage, scenario }));
         } else if (message?.kind === "failure") {
           if (falsePredicates && message.stage === "attestation" && message.code === "00104") {
@@ -124,21 +147,32 @@ if (process.argv.includes("--worker")) {
               !Number.isSafeInteger(response.bodyBytes) || response.bodyBytes < 1 || response.bodyBytes > defaultHttpResponseLimits.maxBodyBytes) {
               throw new Error("qualification_response_invalid");
             }
-            finish(undefined, { proof: attestationSchema.parse(message.proof), response });
+            const sourceValidation = message.sourceValidation;
+            if (!sourceValidation || sourceValidation.policyVersion !== prepared.policyVersion ||
+              sourceValidation.requestHash !== prepared.requestHash ||
+              !Number.isSafeInteger(sourceValidation.validatedAt) || sourceValidation.validatedAt < startedAt ||
+              sourceValidation.validatedAt > Date.now() ||
+              !Number.isSafeInteger(sourceValidation.destinationExpiresAt) || sourceValidation.destinationExpiresAt <= sourceValidation.validatedAt) {
+              throw new Error("qualification_source_validation_invalid");
+            }
+            finish(undefined, { proof: attestationSchema.parse(message.proof), response, sourceValidation });
           }
           catch { finish(new Error("qualification_artifact_invalid")); }
         }
       });
     });
     if (falsePredicates) throw new Error("qualification_expected_rejection_missing");
-    if (proof.recipient.toLowerCase() !== recipient || proof.request.url !== source || proof.request.method !== "GET" ||
-      !["", "{}"].includes(proof.request.header) || proof.request.body !== "" ||
+    // The pinned SDK emits an empty signed header field even for supplied public headers.
+    // Preserve that original representation; the prepared input is bound by its context hash.
+    if (proof.recipient.toLowerCase() !== recipient || proof.request.url !== prepared.url || proof.request.method !== prepared.method ||
+      proof.request.header !== "" || proof.request.body !== prepared.body ||
       proof.reponseResolve.length !== selectors.length || !proof.reponseResolve.every((item, index) =>
         item.keyName === selectors[index].keyName && item.parseType === "" && item.parsePath === selectors[index].parsePath
       )) throw new Error("qualification_source_mismatch");
     const context = JSON.parse(proof.additionParams);
     if (context.attestdnsQualification !== nonce || context.algorithmType !== algorithmType ||
-      Object.keys(context).some(key => !["attestdnsQualification", "algorithmType"].includes(key))) throw new Error("qualification_context_mismatch");
+      context.requestHash !== prepared.requestHash || context.sourcePolicyVersion !== prepared.policyVersion ||
+      Object.keys(context).some(key => !["attestdnsQualification", "algorithmType", "requestHash", "sourcePolicyVersion"].includes(key))) throw new Error("qualification_context_mismatch");
     const timeMs = proof.timestamp >= 1e12 ? proof.timestamp : proof.timestamp * 1000;
     if (timeMs < startedAt - 60_000 || timeMs > Date.now() + 60_000) throw new Error("qualification_timestamp_invalid");
     const data = JSON.parse(proof.data);
@@ -163,9 +197,11 @@ if (process.argv.includes("--worker")) {
     const folder = fileURLToPath(new URL("../.pulse/qualification/", import.meta.url));
     await mkdir(folder, { recursive: true });
     const artifact = path.join(folder, nonce + ".json");
-    await writeFile(artifact, JSON.stringify({ scenario, source, backend, algorithmType, sdkSignatureValid: true, verification, tamperedProofRejected, response, proof }, null, 2), { mode: 0o600 });
+    await writeFile(artifact, JSON.stringify({ scenario, source, backend, algorithmType, sdkSignatureValid: true,
+      verification, tamperedProofRejected, sourceValidation, response, proof, paymentSettlements: 0, buyerTransactions: 0 }, null, 2), { mode: 0o600 });
     console.info(JSON.stringify({ status: "public_fixture_verified", scenario, sdkSignatureValid: true,
-      backend, algorithmType, verification, tamperedProofRejected, response, artifact: path.relative(process.cwd(), artifact), transportPolicyQualification: "pending" }));
+      backend, algorithmType, verification, tamperedProofRejected, sourceValidation, response,
+      artifact: path.relative(process.cwd(), artifact), sourcePolicyQualification: "passed", paymentSettlements: 0, buyerTransactions: 0 }));
   } catch (error) {
     if (error instanceof ExpectedPredicateRejection) {
       console.info(JSON.stringify({ status: "false_predicates_rejected", scenario, code: "00104",
@@ -175,6 +211,6 @@ if (process.argv.includes("--worker")) {
       process.exitCode = 1;
     }
   } finally {
-    child.kill();
+    child?.kill();
   }
 }

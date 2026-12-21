@@ -1,12 +1,13 @@
 # Base-only E2E demo: research and design review
 
-Research date: 21 December 2026. This document records the owner's updated direction and a concrete proposed correction. It does not enable a payment rail, change the SDK/runtime, create a contract or submit a funded transaction.
+Research date: 21 December 2026. This document records the owner's updated Base-first direction and approved milestone 3 scope correction. It does not enable a payment rail, change the SDK/runtime, create a contract or submit a funded transaction.
 
 ## Owner direction
 
 - Deliver the E2E demonstration on Base first. Additional payment networks/RPCs follow only when requested after Primus team assessment.
 - Use Primus for attestation. Reuse PULSE's x402 providers. Use ordinary application validation and external services for source checks.
 - Reject the native-MPC/Vercel Sandbox proposal. Keep the agreed Vercel product deployment and `/attestdns/` route.
+- Remove the extra requirement to control or pin Primus's remote connection. Complete milestone 3 with application-owned source checks and standard Primus attestation, without waiting for the Primus team.
 - Preserve the UI, funding drawer, claim builder, verified receipts, wallet-owned history, durable payment recovery and browser/agent E2E requirements. Base-only does not mark the deferred networks implemented.
 
 ## Separate the three costs
@@ -45,9 +46,9 @@ Google Public DNS provides an alternative JSON DoH API with DNSSEC information. 
 
 Sources: [Cloudflare filtering and test domain](https://developers.cloudflare.com/1.1.1.1/setup/), [JSON DoH API](https://developers.cloudflare.com/1.1.1.1/encryption/dns-over-https/make-api-requests/dns-json/), [Google DNS alternative](https://developers.google.com/speed/public-dns/docs/doh/json), [Web Risk Lookup](https://docs.cloud.google.com/web-risk/docs/lookup-api), [Safe Browsing commercial-use boundary](https://developers.google.com/safe-browsing/reference).
 
-## Required boundary correction
+## Approved boundary correction
 
-External DNS/reputation checks screen a requested source. They do not pin or configure Primus's remotely controlled source connection. The earlier milestone 3 wording requires that stronger guarantee, which this simpler proposal does not establish. The recommendation is to describe milestone 3 as application-owned source screening, and describe the SDK's attested request/proof checks under the attestation milestones, without claiming control over Primus infrastructure. That security-scope correction is explicit review material; it has not been silently treated as completed enforcement. [OWASP distinguishes DNS validation from connection-time enforcement](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html).
+External DNS/reputation checks screen a requested source. They do not pin or configure Primus's remotely controlled source connection. After discussing that boundary, the owner approved removing the extra remote-connection requirement and explicitly directed completion of milestone 3. Application source checks, credential isolation, execution/response limits and standard Primus proof validation remain. The milestone no longer depends on a supported pinning interface, Sandbox deployment or an upstream response. This records an approved scope change, not a claim that DNS screening enforces a relay destination. [OWASP distinguishes DNS validation from connection-time enforcement](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html).
 
 ## Proposed demo flow
 

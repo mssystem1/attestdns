@@ -1,5 +1,7 @@
 # Implementation evidence
 
+Entries below preserve the checks and milestone status at each checkpoint. On 21 December 2026 the owner approved removing custom pinning/control of Primus's remote connection and native-MPC/Vercel Sandbox infrastructure. The current milestone 3 acceptance is application source screening, bounded standard-SDK execution and guarded, independently verified proofs; the earlier custom-transport requirement is no longer a launch dependency.
+
 ## Milestones 1 and 2
 
 Date — 20 December 2026.
@@ -31,7 +33,7 @@ Node.js — 22.18.0. Dependencies are pinned in `package.json` and `package-lock
 
 `npm run check:env` confirms that `PRIMUS_APP_ID_ATTESTDNS` and `PRIMUS_APP_SECRET_ATTESTDNS` are present with valid formats in the local workspace configuration. Neither value is printed or exported. Existing PULSE Primus keys are not read by AttestDNS.
 
-Actual Primus destination pinning, response limits, redirect/TLS cases and isolated worker acceptance remain unqualified. [TRANSPORT.md](TRANSPORT.md) records the inspected SDK interfaces and exact outstanding requirements. These request-gate tests do not complete milestone 3's transport acceptance.
+At this checkpoint, actual SDK response limits and worker acceptance were still unqualified; later sections record their implementation. Custom remote destination pinning was subsequently removed from scope with the owner's approval. [TRANSPORT.md](TRANSPORT.md) records the current responsibility boundary.
 
 ## Verifier configuration and RPC evidence
 
@@ -53,7 +55,7 @@ The reveal and predicate artifacts under `docs/evidence/` were issued by Primus 
 | Base wallet transaction | None; verifier calls use `eth_call` |
 | Response MIME regression | Raw text/plain fixture rejected before receipt export |
 
-Offline regression tests verify the real signatures and source, context, lifetime, selector, condition and disclosure policy. These results do not qualify all private sources, arbitrary-URL connection enforcement or x402 settlement.
+Offline regression tests verify the real signatures and source, context, lifetime, selector, condition and disclosure policy. These results do not qualify all private sources or x402 settlement.
 
 The expanded local suite passes 37 tests, plus type checking and server build. Independent CI signature tests exposed the published SDK's missing runtime `tslib` declaration, which had been supplied by an ancestor PULSE dependency on Windows. AttestDNS now declares `tslib` directly, and CI imports the complete SDK before testing to catch standalone dependency failures.
 
@@ -75,7 +77,7 @@ The updated, reproducible `npm run qualify:primus` command also passed with the 
 
 Three regression cases first reproduced a bypass of suspension/DNSSEC requirements through direct URLs or aliases, and suspension becoming active during DNS resolution. The source gate now applies registered source-security rules to the canonical HTTPS origin, covering encoded/different paths, and rechecks suspension after DNS. Rule revisions and DNSSEC requirements are included in request binding under `attestdns-https-v2`, with a deterministic order independent of registry insertion order.
 
-Six added tests cover the reproduced cases, canonical origin validation, immutable policy binding and the real HTTP entry point. A suspended direct URL receives a structured 503 with `paymentState: not_requested`, no payment challenge, no DNS work and no call to the proof/payment handler. These are request-policy tests; actual direct source connection acceptance remains separate and incomplete.
+Six added tests cover the reproduced cases, canonical origin validation, immutable policy binding and the real HTTP entry point. A suspended direct URL receives a structured 503 with `paymentState: not_requested`, no payment challenge, no DNS work and no call to the proof/payment handler. These are application request-policy tests; the later source-screened SDK check covers the combined standard proof flow.
 
 The final standalone run passes all 54 tests, type checking and the server build.
 
@@ -84,3 +86,28 @@ The final standalone run passes all 54 tests, type checking and the server build
 The current local suite passes 82 tests, type checking and the server build. Thirteen added tests cover the new default Cloudflare filtering DoH resolver through local HTTP fixtures, source policy and the HTTP API: hostname privacy, both address families, DNSSEC requirements, domain blocks, private/mixed responses, negative answers, CNAME/TTL handling, bounds, redirect rejection and cancellation of actual pending requests.
 
 The live `npm run check:sources` also passed through the default `SourcePolicy`: `cloudflare.com` returned authenticated public IPv4/IPv6 answers; the documented benign malware test was blocked; the deliberately invalid DNSSEC domain failed resolution. [Recorded result](evidence/source-dns-screening.json). No SDK proof, buyer payment or transaction was submitted. These are source-screening results, not remote connection-pinning evidence. [Current design review](BASE_DEMO_REVIEW.md) records Base-only demo priority and deferred additional chains.
+
+## Milestone 3 final acceptance
+
+Date — 21 December 2026. Status — complete under the owner's approved simplification. Custom relay destination pinning, native MPC and Sandbox infrastructure are removed requirements. The product proceeds with application source screening and standard Primus attestation.
+
+| Acceptance check | Result |
+| --- | --- |
+| URL/IP/credential policy | Private, mixed and special-use destinations, ambiguous URLs and prohibited headers rejected before quote/proof handling |
+| External DNS | Live signed public source accepted, benign malware test blocked and broken-DNSSEC test rejected through the default policy |
+| Source and verified-owner preparation budgets | Defaults 16 global / 2 per origin / 1 per verified owner; atomic acquisition, no trust in a body recipient, slots freed on failure/cancel/deadline |
+| Actual response stream | Redirect/status/MIME, framing, compression, bytes, chunks and JSON complexity checked by `HttpResponseGuard` |
+| Bounded standard SDK execution | 90-second SDK timeout; 125-second parent deadline; worker terminated on response-policy failure |
+| Combined live source policy and proof | [Original public proof](evidence/primus-source-policy.json), WASM/ProxyTLS, SDK signature valid |
+| Independent Base verification | Existing enterprise verifier accepted at block `73340083`; modified data caused a verifier revert |
+| Request and disclosure binding | Exact source/method, recipient, selectors/conditions, nonce, policy version and prepared request hash; only title/task ID disclosed |
+| Actual checked HTTP response | 200, `application/json`, 1,030 wire bytes, 83 body bytes |
+| Clean standalone checks | 104 tests passed; type checking, server build and complete SDK import passed |
+| Credential handling | Actual Primus/CDP credentials and test-wallet private key absent from all 62 public export files |
+| Buyer funds | Zero payment settlements and zero buyer transactions in milestone 3 qualification |
+
+The pinned SDK returns an empty `request.header` field even when the service supplies JSON/identity headers. The qualification initially rejected that format; the corrected check preserves the original empty signed field and separately checks the prepared request hash in signed context. It never fills in or edits signed fields. The new regression recomputes that request binding and verifies the saved real proof offline. DNS results and response metadata are explicitly service observations.
+
+The updated dependency lock was installed cleanly in both the app and the standalone checkout. Native addon scripts remain disabled and the Core SDK remains pinned to 0.3.9. The runtime-only dependency audit (`--omit=dev`) reports zero high/critical findings, 15 low and two moderate; this is not a claim about development dependencies or completion of milestone 11.
+
+Paid HTTP execution, durable job/payment recovery, authenticated-source coverage and browser/agent E2E acceptance retain their numbered milestones. Milestone 3 no longer waits for an upstream connection-pinning API.

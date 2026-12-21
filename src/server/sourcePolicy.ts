@@ -22,7 +22,6 @@ const messages = {
   source_timeout: "The source validation deadline was exceeded.",
   source_cancelled: "Source validation was cancelled.",
   source_busy: "Source validation is busy. Try again shortly.",
-  source_transport_unqualified: "The Primus connection policy for this source is awaiting qualification.",
   source_response_invalid: "The source returned an incomplete or unsupported HTTP response.",
   source_redirect_rejected: "This source redirected the request. Use an approved source destination.",
   source_http_failed: "The source did not return a successful data response.",
@@ -38,7 +37,7 @@ export class SourcePolicyError extends Error {
   constructor(readonly code: keyof typeof messages, readonly status = 422) {
     super(messages[code]);
     this.name = "SourcePolicyError";
-    this.retryable = ["source_dns_failed", "source_timeout", "source_busy", "source_transport_unqualified"].includes(code);
+    this.retryable = ["source_dns_failed", "source_timeout", "source_busy"].includes(code);
   }
 }
 
@@ -156,20 +155,33 @@ export interface SourcePolicyOptions {
   now?: () => number;
   timeoutMs?: number;
   maxConcurrent?: number;
+  maxConcurrentPerSource?: number;
+  maxConcurrentPerOwner?: number;
 }
 
-/** This gate validates before quoting. An execution transport must additionally pin the actual connection. */
+/** Server-supplied identity from a verified session or payment, never the request's recipient. */
+export interface SourcePreparationContext {
+  readonly verifiedOwner?: string;
+}
+
+/** Application source checks, used before quoting and again before standard SDK execution. */
 export class SourcePolicy {
   private active = 0;
-  private readonly options: Required<Pick<SourcePolicyOptions, "resolve" | "now" | "timeoutMs" | "maxConcurrent">>;
+  private readonly activeSources = new Map<string, number>();
+  private readonly activeOwners = new Map<string, number>();
+  private readonly options: Required<Pick<SourcePolicyOptions,
+    "resolve" | "now" | "timeoutMs" | "maxConcurrent" | "maxConcurrentPerSource" | "maxConcurrentPerOwner">>;
   private readonly profiles: ReadonlyArray<SourceProfile>;
   private readonly profileOrigins: ReadonlyMap<SourceProfile, string>;
 
   constructor(options: SourcePolicyOptions = {}) {
     this.options = { resolve: options.resolve ?? resolveSource, now: options.now ?? Date.now,
-      timeoutMs: options.timeoutMs ?? 4_000, maxConcurrent: options.maxConcurrent ?? 16 };
-    if (!Number.isSafeInteger(this.options.maxConcurrent) || this.options.maxConcurrent < 1 ||
-      !Number.isSafeInteger(this.options.timeoutMs) || this.options.timeoutMs < 1) throw new Error("Invalid source validation budget");
+      timeoutMs: options.timeoutMs ?? 4_000, maxConcurrent: options.maxConcurrent ?? 16,
+      maxConcurrentPerSource: options.maxConcurrentPerSource ?? 2, maxConcurrentPerOwner: options.maxConcurrentPerOwner ?? 1 };
+    for (const value of [this.options.maxConcurrent, this.options.timeoutMs,
+      this.options.maxConcurrentPerSource, this.options.maxConcurrentPerOwner]) {
+      if (!Number.isSafeInteger(value) || value < 1) throw new Error("Invalid source validation budget");
+    }
     this.profiles = Object.freeze([...(options.profiles ?? [])]);
     this.profileOrigins = new Map(this.profiles.map(profile => {
       try {
@@ -183,8 +195,12 @@ export class SourcePolicy {
     if (new Set(keys).size !== keys.length || new Set(templates).size !== templates.length) throw new Error("Duplicate source profile");
   }
 
-  async prepare(request: VerifyRequest, signal?: AbortSignal): Promise<PreparedSource> {
+  async prepare(request: VerifyRequest, signal?: AbortSignal, context?: SourcePreparationContext): Promise<PreparedSource> {
     if (signal?.aborted) throw new SourcePolicyError("source_cancelled", 499);
+    const owner = context?.verifiedOwner?.toLowerCase();
+    if (context?.verifiedOwner !== undefined && (!owner || !/^0x[0-9a-f]{40}$/.test(owner) || /^0x0{40}$/.test(owner))) {
+      throw new Error("Invalid verified source owner");
+    }
     if (this.active >= this.options.maxConcurrent) throw new SourcePolicyError("source_busy", 429);
     this.active++;
     const controller = new AbortController();
@@ -192,21 +208,46 @@ export class SourcePolicy {
     signal?.addEventListener("abort", cancel, { once: true });
     const timer = setTimeout(() => controller.abort(new SourcePolicyError("source_timeout", 504)), this.options.timeoutMs);
     let onAbort: (() => void) | undefined;
+    let releaseScope: (() => void) | undefined;
     try {
       const cancelled = new Promise<never>((_resolve, reject) => {
         onAbort = () => reject(controller.signal.reason);
         controller.signal.addEventListener("abort", onAbort, { once: true });
       });
-      return await Promise.race([this.prepareRequest(request, controller.signal), cancelled]);
+      return await Promise.race([this.prepareRequest(request, controller.signal, origin => {
+        releaseScope = this.acquireScope(origin, owner);
+      }), cancelled]);
     } finally {
       clearTimeout(timer);
       signal?.removeEventListener("abort", cancel);
       if (onAbort) controller.signal.removeEventListener("abort", onAbort);
+      releaseScope?.();
       this.active--;
     }
   }
 
-  private async prepareRequest(request: VerifyRequest, signal: AbortSignal): Promise<PreparedSource> {
+  private acquireScope(origin: string, owner?: string): () => void {
+    const sourceCount = this.activeSources.get(origin) ?? 0;
+    const ownerCount = owner ? this.activeOwners.get(owner) ?? 0 : 0;
+    if (sourceCount >= this.options.maxConcurrentPerSource || (owner && ownerCount >= this.options.maxConcurrentPerOwner)) {
+      throw new SourcePolicyError("source_busy", 429);
+    }
+    this.activeSources.set(origin, sourceCount + 1);
+    if (owner) this.activeOwners.set(owner, ownerCount + 1);
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      for (const [counts, key] of [[this.activeSources, origin], [this.activeOwners, owner]] as const) {
+        if (!key) continue;
+        const count = counts.get(key)!;
+        if (count === 1) counts.delete(key);
+        else counts.set(key, count - 1);
+      }
+    };
+  }
+
+  private async prepareRequest(request: VerifyRequest, signal: AbortSignal, acquireScope: (origin: string) => void): Promise<PreparedSource> {
     const profile = request.templateId
       ? this.profiles.find(item => item.templateId === request.templateId)
       : this.profiles.find(item => item.id === request.sourceProfileId);
@@ -242,6 +283,7 @@ export class SourcePolicy {
     headers["accept-encoding"] = "identity";
     const body = request.method === "POST" ? profile!.body?.(inputs) ?? "" : "";
     if (Buffer.byteLength(body, "utf8") > 16_384) throw new SourcePolicyError("source_invalid_inputs", 400);
+    acquireScope(url.origin);
     const hostname = url.hostname.replace(/^\[|\]$/g, "");
     let answer: DnsAnswer;
     try {

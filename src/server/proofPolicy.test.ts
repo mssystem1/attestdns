@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { checkAttestationPolicy, ProofPolicyError, verifySdkSignature, type ExpectedProof } from "./proofPolicy.js";
+import { SourcePolicy, sourcePolicyVersion } from "./sourcePolicy.js";
+import { verifyRequestSchema } from "../shared/contracts.js";
 
 const load = (scenario: string) => JSON.parse(readFileSync(new URL("../../docs/evidence/primus-public-" + scenario + ".json", import.meta.url), "utf8"));
 const reveal = load("reveal").proof;
@@ -82,4 +84,34 @@ test("signed private headers and request bodies are rejected before receipt expo
     expected(reveal), reveal.timestamp), rejects("proof_source_mismatch"));
   assert.throws(() => checkAttestationPolicy({ ...reveal, request: { ...reveal.request, body: "private-value" } },
     expected(reveal), reveal.timestamp), rejects("proof_source_mismatch"));
+});
+
+test("real source-screened proof binds the prepared request without rewriting signed metadata", async () => {
+  const evidence = JSON.parse(readFileSync(new URL("../../docs/evidence/primus-source-policy.json", import.meta.url), "utf8"));
+  const proof = evidence.proof;
+  const policy = expected(proof);
+  const prepared = await new SourcePolicy({ resolve: async () => ({
+    addresses: [{ address: "8.8.8.8", family: 4, ttl: 30 }], dnssec: "insecure",
+  }) }).prepare(verifyRequestSchema.parse({ targetUrl: policy.sourceUrl, recipient: policy.recipient, claims: policy.claims }));
+  assert.equal(evidence.sourceValidation.policyVersion, sourcePolicyVersion);
+  assert.equal(evidence.sourceValidation.requestHash, prepared.requestHash);
+  policy.context = { ...policy.context, requestHash: prepared.requestHash, sourcePolicyVersion };
+  assert.equal(await verifySdkSignature(proof), true);
+  assert.equal(proof.request.header, "");
+  assert.deepEqual(prepared.headers, { accept: "application/json", "accept-encoding": "identity" });
+  const result = checkAttestationPolicy(proof, policy, proof.timestamp + 1000);
+  assert.deepEqual(result.claims, [
+    { name: "title", operation: "reveal", value: "delectus aut autem" },
+    { name: "taskId", operation: "reveal", value: "1" },
+  ]);
+  assert.throws(() => checkAttestationPolicy(proof,
+    { ...policy, context: { ...policy.context, requestHash: "0".repeat(64) } }, proof.timestamp), rejects("proof_context_mismatch"));
+  assert.equal(evidence.verification.network, "eip155:8453");
+  assert.equal(evidence.verification.blockNumber, "73340083");
+  assert.equal(evidence.tamperedProofRejected, true);
+  assert.equal(evidence.paymentSettlements, 0);
+  assert.equal(evidence.buyerTransactions, 0);
+  assert.equal(evidence.response.status, 200);
+  assert.equal(evidence.response.contentType, "application/json");
+  assert.equal(evidence.response.bodyBytes, 83);
 });

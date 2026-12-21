@@ -17,7 +17,7 @@ The default `SourcePolicy` uses this resolver. Existing callers can supply a res
 
 Only the canonical source hostname is sent to `https://security.cloudflare-dns.com/dns-query`. A and AAAA requests run concurrently with `cd=0`, `do=1` and `Accept: application/dns-json`. No source path/query, header, body, cookie, payment signature or credential is forwarded. Requests reject redirects and use no client-side response cache.
 
-Default resolver limits are a three-second deadline, 64 KiB decoded JSON per query, 2,048 stream chunks per query, 256 answer records per query, 16 CNAME nodes and 64 combined destination addresses. Deadline and byte budgets can be overridden at server construction. The surrounding source policy has its own configurable preparation deadline and concurrency limit, defaulting to four seconds and 16 concurrent preparations. Cancellation aborts pending HTTP work; failure cancels the sibling query. No unfiltered or system-DNS fallback bypasses a failed check.
+Default resolver limits are a three-second deadline, 64 KiB decoded JSON per query, 2,048 stream chunks per query, 256 answer records per query, 16 CNAME nodes and 64 combined destination addresses. Deadline and byte budgets can be overridden at server construction. Source preparation defaults to four seconds, 16 preparations globally, two per source origin and one per server-verified owner when available. All slots release on cancellation, deadline and failure; identity maps contain only active work. Anonymous request rates are bounded separately without trusting a body recipient. Cancellation aborts pending HTTP work; failure cancels the sibling query. No unfiltered or system-DNS fallback bypasses a failed check.
 
 Question names/types, response status, truncation, checking-disabled flag, records, TTLs and address families are validated. Addresses must belong to the queried name's CNAME chain. CNAME loops and conflicting/unrelated answers fail. Destination policy still rejects private, loopback, link-local, multicast and special-use addresses across both families. The shortest CNAME/address TTL is used and elapsed query time is deducted before returning the result. Each source preparation performs fresh resolver requests.
 
@@ -46,7 +46,7 @@ Thirteen tests use local HTTP fixtures and the real API entry point. They cover 
 
 ## Boundary
 
-These results are application-observed source screening, not fields signed in the original Primus artifact. They neither pin Primus's remote source connection nor establish universal DNS-hijack protection. The stronger original remote-connection requirement remains a separate design decision; this implementation does not mark it completed. The owner rejected the native-MPC/Vercel Sandbox proposal.
+These results are application-observed source screening, separate from Primus-signed fields. On 21 December 2026 the owner approved removing custom control/pinning of Primus's remote connection and native-MPC/Vercel Sandbox infrastructure. Milestone 3 uses these source checks plus the standard SDK and guarded proof validation. It does not promise universal DNS-hijack protection or need a reply from Primus to proceed.
 
 Policy revision `attestdns-https-v3` identifies this filtering resolver default. Existing source-origin rules and exact request/claim/recipient binding remain in the request hash. Earlier v2 evidence remains historical evidence of the origin-rule change.
 

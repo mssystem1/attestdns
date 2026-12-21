@@ -1,4 +1,4 @@
-# HTTPS and Primus transport qualification
+# HTTPS source checks and standard Primus attestation
 
 ## Implemented request gate
 
@@ -8,22 +8,22 @@ Public requests use GET and service-generated JSON/identity headers. Registered 
 
 The gate rejects non-HTTPS URLs, alternate ports, userinfo, fragments, dot segments, control bytes, ambiguous IPv4 syntax, reserved names, special-use IPv4/IPv6 and mixed public/private DNS answers. IPv6 is restricted to global unicast with special-purpose and documentation blocks excluded. This deliberately conservative policy may reject special-purpose services that are globally reachable.
 
-Preparation has a configurable deadline and concurrency bound. DNS cancellation releases resolver work. The HTTP gate rate limits preparation by socket identity and bounds its identity map. It does not trust a body recipient or incoming `X-Forwarded-For` as an authenticated rate-limit identity. Stable source errors include the request identifier and do not echo URLs, credentials or resolver exceptions.
+Preparation defaults to a four-second deadline, 16 active preparations globally, two per canonical source origin and one per verified owner when supplied by trusted server code. `prepare(request: VerifyRequest, signal?: AbortSignal, context?: SourcePreparationContext): Promise<PreparedSource>` accepts that verified identity separately from the public request. A body recipient is never an authenticated identity. All acquired slots release on success, failure, deadline or cancellation, even if an injected resolver ignores abort; maps contain only active scopes. The HTTP gate also rate limits by socket identity and bounds its identity map. Incoming `X-Forwarded-For` is not trusted. Stable source errors include the request identifier and do not echo URLs, credentials or resolver exceptions. Durable job scheduling and wallet-session integration remain in milestones 9 and 10.
 
 The default now uses the fixed, keyless Cloudflare filtering DoH API. It queries A/AAAA with checking enabled, validates both responses, bounds JSON/records/CNAME chains and propagates cancellation. The validating resolver's authenticated-data flags determine `secure` versus `insecure`; required DNSSEC rules remain enforced by source origin. A caller cannot set this result or choose a resolver in the HTTP body. `npm run check:sources` passes the actual default source policy against signed, blocked and failed-resolution public fixtures. [DNS implementation and evidence](DNS.md).
 
 Source suspension and DNSSEC requirements follow the canonical HTTPS origin. They apply across templates, direct URLs, profile aliases and alternate or percent-encoded paths on that origin. Profile origin configuration is normalized and validated at construction. Suspension is checked both before and after asynchronous DNS work. Other origins are unaffected. Policy version `attestdns-https-v2` introduced sorted applicable source-rule IDs, revisions and DNSSEC requirements in the immutable request hash. Revision `attestdns-https-v3` retains those bindings and identifies the filtering DoH default.
 
-## Actual connection requirement
+## Owner-approved responsibility boundary
 
-DNS checks in this gate do not pin the later Primus connection. Live dynamic-URL execution remains unavailable until the production transport passes the following acceptance evidence.
+On 21 December 2026, after reviewing the SDK limitation, the owner approved removing custom control/pinning of Primus's remote source connection and rejected native-MPC/Vercel Sandbox infrastructure. Milestone 3 now requires application-owned URL/IP/DNS checks, credential isolation, bounded execution, actual response-stream validation and independently checked standard Primus proofs. It does not depend on a reply to the upstream interface question.
 
-1. The selected attestor/relay enforces the approved public destination during connection establishment and every retry. It rejects a private or mixed address set at that boundary.
-2. TLS remains between the attesting client and original provider. SNI, hostname verification and signed URL name that provider.
-3. Redirects are rejected by the actual source transport. An approved redirect flow must repeat policy validation and scope credentials to each origin.
-4. Connection and response deadlines, streamed bytes, decompression, parser complexity and per-owner/per-source work limits are enforced while execution is running. A timeout cancels the underlying process and network work.
-5. An isolated worker cannot reach PULSE databases, cloud metadata, localhost services or internal networks. Worker network policy also controls its permitted vendor services.
-6. Controlled public/private, address-change, redirect, invalid-certificate, oversized-response and cancellation fixtures run through the same Primus connection path. Failed cases produce no payment settlement.
+1. AttestDNS validates and binds the source before quoting or initializing proof work, then revalidates immediately before SDK execution. It never supplies rejected URLs or forwarded browser/payment credentials to Primus.
+2. Primus performs attestation using its standard WASM/ProxyTLS path and original HTTPS hostname. The product does not replace its TLS transport, relay or certificate machinery.
+3. The actual SDK response stream must pass status, redirect, framing, encoding, byte and JSON limits. Redirects fail the job; the product does not submit another request to a redirect target.
+4. SDK execution has a 90-second timeout and a 125-second parent deadline. Response-policy failure exits the worker; the parent terminates it on failure/deadline. Cancellation and durable job ownership must be wired through the reusable API worker in milestones 4 and 9.
+5. The original signed proof must match the exact source/method, qualified signed-metadata representation, selectors, conditions, recipient, freshness, nonce and source-policy request hash. The pinned SDK returns an empty signed header field even when the service supplies public JSON/identity headers; keep it empty and reject unexpected disclosed headers. The request hash binds the service's prepared inputs in signed context; DNS/header-policy decisions remain service observations. SDK verification and an independent existing Base verifier call must succeed; changed proof data must be rejected.
+6. DNS observations and stream metadata are labeled as service observations, separate from Primus-signed fields. Domain takeover is not universally prevented by this product.
 
 ## SDK findings
 
@@ -31,7 +31,7 @@ Inspected package — `@primuslabs/zktls-core-sdk` version `0.3.9`, pinned in th
 
 The package's `dist/assembly_params.js` preserves the requested hostname and passes `proxyUrl` to the algorithm. Its `noProxy` switch clears that proxy only in MPC mode. The default ProxyTLS mode uses the attestor relay, so setting `noProxy` in a request does not establish destination pinning there.
 
-`startAttestation` accepts algorithm/relay URL overrides and execution options. The published options have no destination-address pin, DNS connector, redirect limit or response-byte limit. An alternate relay URL alone provides no evidence that the relay enforces this source policy or is compatible with Primus's attestor requirements. Request preparation therefore cannot be marked as complete transport enforcement.
+`startAttestation` accepts algorithm/relay URL overrides and execution options. The published options have no destination-address pin or DNS connector. AttestDNS keeps the standard relay, applies its own source gate, and validates the documented response stream. It does not claim custom enforcement inside Primus's remote connection.
 
 Primary references checked on 20 December 2026.
 
@@ -40,7 +40,7 @@ Primary references checked on 20 December 2026.
 - [Primus ProxyTLS network assumptions](https://docs.primuslabs.xyz/primus-network/tech-intro/).
 - [OWASP SSRF destination and redirect controls](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html).
 
-Qualification requires a supported attestor/relay enforcement interface or a documented compatible deployment whose controls can be exercised. This is recorded as an external integration requirement. It does not prevent implementing and testing the remaining product modules. The source-policy gate and a normal HTTPS fetch cannot supply this evidence for the remote Primus connection.
+The earlier proposed requirement for a custom relay enforcement interface was removed with the owner's approval. [Primus SDK issue 22](https://github.com/primus-labs/zktls-core-sdk/issues/22) remains historical research, not a launch dependency. No additional relay or egress deployment is part of milestone 3.
 
 The current public proof evidence uses WASM/ProxyTLS. Production must follow the agreed Vercel deployment pattern. Changes to that architecture or additional infrastructure require user approval before implementation.
 
@@ -50,9 +50,9 @@ On 21 December 2026 (Europe/Samara), a fixed public JSONPlaceholder request ran 
 
 The trace shows `/algorithm-proxy` and `/algoproxy` connections to the Primus relay, with the public source hostname present in the first source-proxy frame. The original proof retains the requested HTTPS URL and selected title. Local SDK verification succeeded, and the existing Base verifier accepted it at block `73037064`. [Sanitized trace and original public proof](evidence/primus-proxy-transport.json).
 
-This is a positive test of the actual transport path. It does not establish which IP the remote relay connected to, its redirect policy, response/decompression limits or rejection of a changed DNS answer. Those remain required acceptance evidence. Neither observer instrumentation nor a Vercel-side DNS lookup can supply the remote connection's enforcement policy.
+This is a positive observation of the standard transport path. It does not establish the relay's destination IP. Response limits are now enforced on the actual SDK stream as described below; custom remote IP control is outside the revised approved scope.
 
-The supported integration question is whether Primus provides a source-connection policy API or a documented compatible relay interface for these controls. No SDK mode, relay protocol, Vercel project setting or deployment architecture was changed during this investigation.
+The upstream source-connection question was investigated before the owner simplified the requirements. No SDK mode, relay protocol, Vercel project setting or deployment architecture was changed during that investigation.
 
 ## Implemented HTTP stream guard
 
@@ -64,7 +64,7 @@ The operator command `npm run qualify:primus` integrates the guard with the pinn
 
 The live guarded public proof passed the existing Base verifier at block `73211379`. Its actual response was HTTP 200, `application/json`, 1,107 wire bytes and 83 body bytes. [Original proof and guard metadata](evidence/primus-http-response.json). The ten dedicated guard tests exercise split streams, framing, redirects, compression, size, parser budgets and diagnostic privacy. Guard metadata is service-observed and is not added to or represented as a field signed by Primus.
 
-Source IP pinning and isolated direct egress have not been qualified. A supported-interface question was posted with the product owner's approval as [Primus SDK issue 22](https://github.com/primus-labs/zktls-core-sdk/issues/22). On 21 December 2026 the owner rejected the native MPC/Vercel Sandbox proposal and directed a simpler Base-only E2E demonstration using Primus for attestation and other services for source checks/payments. No alternative runtime has been provisioned or enabled. [The current review](BASE_DEMO_REVIEW.md) records a live keyless external DNS check and proposes correcting milestone 3's responsibility boundary. A DNS API result does not establish enforcement on Primus's relay; the original connection-pinning requirement is not marked complete or silently removed.
+The owner-directed Base-only demonstration uses Primus for attestation and the existing external DNS/payment providers for their respective functions. No alternative runtime has been provisioned or enabled. [The approved review](BASE_DEMO_REVIEW.md) records removal of custom source IP pinning and isolated direct-egress infrastructure. These are removed requirements, not controls represented as implemented.
 
 ## Response-format regression
 
@@ -74,4 +74,4 @@ The positive proof test uses a confirmed `application/json` response from JSONPl
 
 ## DNS takeover boundary
 
-DNSSEC and destination pinning address distinct risks. DNSSEC authenticates DNS records when the provider's zone and resolver support it. Pinning ensures the connection follows the validated destination decision. Domain-owner compromise can still produce DNS records and certificates controlled by the attacker. Registered-source suspension, change monitoring and consumer source policy remain necessary. AttestDNS must not advertise universal DNS-hijack prevention.
+DNSSEC authenticates DNS records when the provider's zone and validating resolver support it. Domain-owner compromise can still produce DNS records and certificates controlled by the attacker. AttestDNS revalidates source answers, enforces configured origin-wide suspension/DNSSEC rules and checks the signed source and claims. Consumers still choose which provider they trust. AttestDNS does not advertise universal DNS-hijack prevention.

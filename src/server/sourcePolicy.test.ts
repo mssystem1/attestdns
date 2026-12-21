@@ -213,3 +213,71 @@ test("resolver failures are replaced with stable redacted messages", async () =>
     return code("source_dns_failed")(error);
   });
 });
+
+test("source and verified-owner limits are acquired atomically before DNS", async () => {
+  const firstOwner = "0x" + "ab".repeat(20);
+  const secondOwner = "0x" + "cd".repeat(20);
+  const resolved: string[] = [];
+  let finishFirst!: (answer: DnsAnswer) => void;
+  let hold = true;
+  const policy = new SourcePolicy({ maxConcurrent: 4, maxConcurrentPerSource: 1, maxConcurrentPerOwner: 1,
+    resolve: async hostname => {
+      resolved.push(hostname);
+      if (hostname === "example.com" && hold) return new Promise<DnsAnswer>(resolve => { finishFirst = resolve; });
+      return publicAnswer();
+    },
+  });
+  const first = policy.prepare(input(), undefined, { verifiedOwner: firstOwner });
+  const other = input({ targetUrl: "https://other.example/record" });
+  // Another path or recipient on the same origin does not bypass its limit.
+  await assert.rejects(policy.prepare(input({ targetUrl: "https://example.com/other", recipient: secondOwner }), undefined,
+    { verifiedOwner: secondOwner }), code("source_busy"));
+  // Identity comes from server context, not from the untrusted receipt recipient or its case.
+  await assert.rejects(policy.prepare({ ...other, recipient: secondOwner }, undefined,
+    { verifiedOwner: "0x" + "AB".repeat(20) }), code("source_busy"));
+  assert.deepEqual(resolved, ["example.com"]);
+  // Neither rejected acquisition leaked a slot for this owner or destination.
+  await policy.prepare(other, undefined, { verifiedOwner: secondOwner });
+  // An anonymous caller's recipient is not treated as an authenticated identity.
+  await policy.prepare(other);
+  hold = false;
+  finishFirst(publicAnswer());
+  await first;
+  await policy.prepare(input(), undefined, { verifiedOwner: firstOwner });
+});
+
+test("all source preparation slots are released on abort, deadline and DNS failure", async () => {
+  let behavior: "hang" | "fail" | "success" = "hang";
+  const policy = new SourcePolicy({ timeoutMs: 30, maxConcurrent: 1, maxConcurrentPerSource: 1, maxConcurrentPerOwner: 1,
+    resolve: async () => {
+      if (behavior === "hang") return new Promise<DnsAnswer>(() => {}); // Even a resolver ignoring abort cannot retain slots.
+      if (behavior === "fail") throw new Error("private-provider-diagnostic");
+      return publicAnswer();
+    },
+  });
+  const context = { verifiedOwner: owner };
+  const cancellation = new AbortController();
+  const first = policy.prepare(input(), cancellation.signal, context);
+  cancellation.abort();
+  await assert.rejects(first, code("source_cancelled"));
+  await assert.rejects(policy.prepare(input(), undefined, context), code("source_timeout"));
+  behavior = "fail";
+  await assert.rejects(policy.prepare(input(), undefined, context), code("source_dns_failed"));
+  behavior = "success";
+  await policy.prepare(input(), undefined, context);
+});
+
+test("invalid source/owner budgets and unverified context fail before DNS", async () => {
+  for (const option of ["maxConcurrent", "maxConcurrentPerSource", "maxConcurrentPerOwner", "timeoutMs"]) {
+    for (const value of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      assert.throws(() => new SourcePolicy({ [option]: value }), /Invalid source validation budget/);
+    }
+  }
+  let calls = 0;
+  const policy = new SourcePolicy({ resolve: async () => { calls++; return publicAnswer(); } });
+  for (const verifiedOwner of ["not-an-owner", "0x" + "0".repeat(40), "0x1234"]) {
+    await assert.rejects(policy.prepare(input(), undefined, { verifiedOwner }), /Invalid verified source owner/);
+  }
+  assert.equal(calls, 0);
+  await policy.prepare(input(), undefined, { verifiedOwner: owner });
+});
