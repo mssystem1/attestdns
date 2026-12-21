@@ -36,6 +36,26 @@ test("real predicate artifact carries signed assertions with no disclosed values
   ]);
   assert.equal(result.proof.data, "{}");
 });
+
+test("the observed live WASM transport preserves source identity and an independently verifiable artifact", async () => {
+  for (const [name, block] of [["primus-proxy-transport", "73037064"], ["primus-http-response", "73211379"]]) {
+    const observed = JSON.parse(readFileSync(new URL("../../docs/evidence/" + name + ".json", import.meta.url), "utf8"));
+    const proof = observed.proof;
+    assert.equal(await verifySdkSignature(proof), true);
+    const policy = expected(proof);
+    policy.claims = [{ name: "title", path: "$.title", operation: "reveal" }];
+    const checked = checkAttestationPolicy(proof, policy, proof.timestamp + 1000);
+    assert.deepEqual(checked.claims, [{ name: "title", operation: "reveal", value: "delectus aut autem" }]);
+    assert.equal(observed.verification.network, "eip155:8453");
+    assert.equal(observed.verification.blockNumber, block);
+    assert.equal(observed.connectionPolicyQualified, false);
+    if (name === "primus-http-response") {
+      const response = observed.trace.find((event: { kind: string }) => event.kind === "checked_response");
+      assert.deepEqual(response, { kind: "checked_response", status: 200, contentType: "application/json", wireBytes: 1107, bodyBytes: 83 });
+      assert.equal("body" in response, false);
+    }
+  }
+});
 test("a valid signature cannot replace exact source, recipient, context and lifetime checks", () => {
   assert.throws(() => checkAttestationPolicy(reveal, { ...expected(reveal), sourceUrl: "https://example.com" }, reveal.timestamp), rejects("proof_source_mismatch"));
   assert.throws(() => checkAttestationPolicy(reveal, { ...expected(reveal), recipient: "0x" + "2".repeat(40) }, reveal.timestamp), rejects("proof_recipient_mismatch"));

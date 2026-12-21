@@ -60,3 +60,13 @@ The expanded local suite passes 37 tests, plus type checking and server build. I
 ## Scope correction
 
 The unapproved manual GitHub Actions credential-qualification workflow and native-runtime experiment were removed. Neither Primus credential was uploaded to GitHub, and the manual workflow was not dispatched. Standard credential-free build and test CI remains. Production credentials belong in Vercel server-side environment variables under the agreed PULSE deployment pattern.
+
+## Actual response-stream enforcement
+
+The standalone suite passes 48 tests, including ten dedicated HTTP guard tests and an additional real-artifact regression. Type checking and the server build pass. The guard operates on the SDK's actual `stream-data` bytes and is now wired into `npm run qualify:primus`; it does not rely on an earlier fetch of the endpoint.
+
+The fixed public source produced the [guarded original proof](evidence/primus-http-response.json), accepted by the existing Base verifier at block `73211379`. It returned HTTP 200 with JSON content type, 1,107 wire bytes and 83 body bytes. The callback split the header and body across two chunks. Only the selected title is present in the signed data. Source headers and unrelated source fields were not exported, and the actual Primus credential values were checked to be absent from the evidence file.
+
+HTTP status, content type and byte counts in this evidence are observations by the guard, separate from the original Primus-signed fields. This does not qualify private sources, native MPC or actual connection IP pinning. The proposed native MPC/Vercel Sandbox path requires owner approval and live connection-policy tests before activation.
+
+The updated, reproducible `npm run qualify:primus` command also passed with the guard enabled: SDK signature and exact selected fields were valid, Base accepted the proof at block `73212443`, and changed proof data caused a contract revert. That run observed HTTP 200, 1,119 wire bytes and 83 body bytes. Its original operator artifact is retained in ignored `.pulse/qualification/`. No wallet transaction or payment settlement occurred.

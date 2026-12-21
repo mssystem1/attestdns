@@ -1,0 +1,126 @@
+{
+  "source": "https://jsonplaceholder.typicode.com/todos/1",
+  "trace": [
+    {
+      "kind": "connection",
+      "id": 1,
+      "host": "api2.padolabs.org",
+      "path": "/algoproxy",
+      "queryKeys": []
+    },
+    {
+      "kind": "connection",
+      "id": 2,
+      "host": "api2.padolabs.org",
+      "path": "/algoproxy",
+      "queryKeys": []
+    },
+    {
+      "kind": "connection",
+      "id": 3,
+      "host": "api2.padolabs.org",
+      "path": "/algoproxy",
+      "queryKeys": []
+    },
+    {
+      "kind": "connection",
+      "id": 4,
+      "host": "api2.padolabs.org",
+      "path": "/algorithm-proxy",
+      "queryKeys": []
+    },
+    {
+      "kind": "connection",
+      "id": 5,
+      "host": "api2.padolabs.org",
+      "path": "/algorithm-proxy",
+      "queryKeys": []
+    },
+    {
+      "kind": "connection",
+      "id": 6,
+      "host": "api2.padolabs.org",
+      "path": "/algorithm-proxy",
+      "queryKeys": []
+    },
+    {
+      "kind": "connection",
+      "id": 7,
+      "host": "api2.padolabs.org",
+      "path": "/algorithm-proxy",
+      "queryKeys": []
+    },
+    {
+      "kind": "proxy_frame",
+      "id": 3,
+      "frame": 1,
+      "bytes": 2204,
+      "prefixHex": "01000000",
+      "sourceHostnameOffset": 8
+    },
+    {
+      "kind": "proxy_frame",
+      "id": 3,
+      "frame": 2,
+      "bytes": 20,
+      "prefixHex": "02000000",
+      "sourceHostnameOffset": -1
+    },
+    {
+      "kind": "proxy_frame",
+      "id": 3,
+      "frame": 3,
+      "bytes": 32,
+      "prefixHex": "03000000",
+      "sourceHostnameOffset": -1
+    },
+    {
+      "kind": "proxy_frame",
+      "id": 3,
+      "frame": 4,
+      "bytes": 20,
+      "prefixHex": "04000000",
+      "sourceHostnameOffset": -1
+    }
+  ],
+  "proof": {
+    "recipient": "0x1111111111111111111111111111111111111111",
+    "request": {
+      "url": "https://jsonplaceholder.typicode.com/todos/1",
+      "header": "",
+      "method": "GET",
+      "body": ""
+    },
+    "reponseResolve": [
+      {
+        "keyName": "title",
+        "parseType": "",
+        "parsePath": "$.title"
+      }
+    ],
+    "data": "{\"title\":\"delectus aut autem\"}",
+    "attConditions": "[{\"op\":\"REVEAL_STRING\",\"field\":\"$.title\",\"reveal_id\":\"title\"}]",
+    "timestamp": 1797797644344,
+    "additionParams": "{\"attestdnsQualification\":\"6dc0f301da7924a6231d72d31de570c4\",\"algorithmType\":\"proxytls\"}",
+    "attestors": [
+      {
+        "attestorAddr": "0x5ed3176045f68617b0958a61ac1868875c98c14d",
+        "url": "https://primuslabs.xyz"
+      }
+    ],
+    "signatures": [
+      "0x24e31cce4441bce19ceb2d6f6e0ad3c4b506ade4a3539c15ad28d1990638fcf31e514d1c3dbfb3ac6c3550ea15c78843940a512c373bcb51bc2442abdd6728d91b"
+    ]
+  },
+  "signatureValid": true,
+  "sdkVersion": "0.3.9",
+  "backend": "wasm",
+  "algorithmType": "proxytls",
+  "verification": {
+    "network": "eip155:8453",
+    "verifier": "0xCE7cefB3B5A7eB44B59F60327A53c9Ce53B0afdE",
+    "blockNumber": "73037064",
+    "valid": true
+  },
+  "connectionPolicyQualified": false
+}

@@ -1,0 +1,141 @@
+{
+  "source": "https://jsonplaceholder.typicode.com/todos/1",
+  "trace": [
+    {
+      "kind": "connection",
+      "id": 1,
+      "host": "api2.padolabs.org",
+      "path": "/algoproxy",
+      "queryKeys": []
+    },
+    {
+      "kind": "connection",
+      "id": 2,
+      "host": "api2.padolabs.org",
+      "path": "/algoproxy",
+      "queryKeys": []
+    },
+    {
+      "kind": "connection",
+      "id": 3,
+      "host": "api2.padolabs.org",
+      "path": "/algorithm-proxy",
+      "queryKeys": []
+    },
+    {
+      "kind": "connection",
+      "id": 4,
+      "host": "api2.padolabs.org",
+      "path": "/algorithm-proxy",
+      "queryKeys": []
+    },
+    {
+      "kind": "connection",
+      "id": 5,
+      "host": "api2.padolabs.org",
+      "path": "/algorithm-proxy",
+      "queryKeys": []
+    },
+    {
+      "kind": "connection",
+      "id": 6,
+      "host": "api2.padolabs.org",
+      "path": "/algorithm-proxy",
+      "queryKeys": []
+    },
+    {
+      "kind": "proxy_frame",
+      "id": 2,
+      "frame": 1,
+      "bytes": 2204,
+      "prefixHex": "01000000",
+      "sourceHostnameOffset": 8
+    },
+    {
+      "kind": "proxy_frame",
+      "id": 2,
+      "frame": 2,
+      "bytes": 20,
+      "prefixHex": "02000000",
+      "sourceHostnameOffset": -1
+    },
+    {
+      "kind": "proxy_frame",
+      "id": 2,
+      "frame": 3,
+      "bytes": 32,
+      "prefixHex": "03000000",
+      "sourceHostnameOffset": -1
+    },
+    {
+      "kind": "proxy_frame",
+      "id": 2,
+      "frame": 4,
+      "bytes": 20,
+      "prefixHex": "04000000",
+      "sourceHostnameOffset": -1
+    },
+    {
+      "kind": "stream_frame",
+      "dataType": "object",
+      "array": false,
+      "bytes": 1024,
+      "httpStatusPrefix": "200",
+      "headerDelimiterOffset": 1020
+    },
+    {
+      "kind": "stream_frame",
+      "dataType": "object",
+      "array": false,
+      "bytes": 83,
+      "headerDelimiterOffset": -1
+    },
+    {
+      "kind": "checked_response",
+      "status": 200,
+      "contentType": "application/json",
+      "wireBytes": 1107,
+      "bodyBytes": 83
+    }
+  ],
+  "proof": {
+    "recipient": "0x1111111111111111111111111111111111111111",
+    "request": {
+      "url": "https://jsonplaceholder.typicode.com/todos/1",
+      "header": "",
+      "method": "GET",
+      "body": ""
+    },
+    "reponseResolve": [
+      {
+        "keyName": "title",
+        "parseType": "",
+        "parsePath": "$.title"
+      }
+    ],
+    "data": "{\"title\":\"delectus aut autem\"}",
+    "attConditions": "[{\"op\":\"REVEAL_STRING\",\"field\":\"$.title\",\"reveal_id\":\"title\"}]",
+    "timestamp": 1797832571380,
+    "additionParams": "{\"attestdnsQualification\":\"b191fc81f0a67f52218bb1c3473ae97d\",\"algorithmType\":\"proxytls\"}",
+    "attestors": [
+      {
+        "attestorAddr": "0x5ed3176045f68617b0958a61ac1868875c98c14d",
+        "url": "https://primuslabs.xyz"
+      }
+    ],
+    "signatures": [
+      "0xf3d0ffc50e68d6bcf2f964cc543b2f741020491b1c01fcea5abb8aae524d1d2f6b1ed1b5927e44f78359ae097eb3fd61af35064d49dbd6ba5e6f7c5f706eea4c1b"
+    ]
+  },
+  "signatureValid": true,
+  "sdkVersion": "0.3.9",
+  "backend": "wasm",
+  "algorithmType": "proxytls",
+  "verification": {
+    "network": "eip155:8453",
+    "verifier": "0xCE7cefB3B5A7eB44B59F60327A53c9Ce53B0afdE",
+    "blockNumber": "73211379",
+    "valid": true
+  },
+  "connectionPolicyQualified": false
+}

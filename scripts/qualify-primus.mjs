@@ -6,6 +6,8 @@ import path from "node:path";
 import { attestationSchema, verifyThroughPrimusContract } from "../dist/server/primusVerifier.js";
 import { loadProductEnvironment, readPrimusCredentials } from "../dist/server/config.js";
 import { readVerifierConfiguration } from "../dist/server/verifierConfig.js";
+import { HttpResponseGuard, sdkResponseChunk, defaultHttpResponseLimits } from "../dist/server/httpResponseGuard.js";
+import { SourcePolicyError } from "../dist/server/sourcePolicy.js";
 
 // Operator-only SDK qualification against a fixed public JSON test record.
 // This command is never mounted as a caller-supplied URL API or used to bypass a live transport gate.
@@ -32,6 +34,8 @@ if (process.argv.includes("--worker")) {
   let sdk;
   let stage = "configuration";
   let outcome;
+  const responseGuard = new HttpResponseGuard();
+  let responseFailure;
   try {
     const credentials = readPrimusCredentials(loadProductEnvironment());
     if (!credentials) throw Object.assign(new Error(), { code: "credentials_missing" });
@@ -49,7 +53,24 @@ if (process.argv.includes("--worker")) {
     if (scenario === "predicates") request.setAttConditions([comparisons]);
     stage = "attestation";
     process.send?.({ kind: "stage", stage });
-    const issued = await sdk.startAttestation(request, { timeout: 90_000, proveLargeData: false, offlineTimeout: 60_000 });
+    const issued = await sdk.startAttestation(request, {
+      timeout: 90_000, proveLargeData: false, offlineTimeout: 60_000,
+      stream: true, abortOnProgressError: true,
+      onProgress(event) {
+        if (event.type !== "stream-data") return;
+        try { responseGuard.push(sdkResponseChunk(event.data)); }
+        catch (error) {
+          responseFailure = error;
+          // Rejecting a progress callback alone need not stop the native/WASM algorithm.
+          // End this isolated process as well; the parent also kills it on failure.
+          process.send?.({ kind: "failure", stage: "source_response", code: error instanceof SourcePolicyError ? error.code : "qualification_failed" }, () => process.exit(1));
+          throw error;
+        }
+      },
+    });
+    if (responseFailure) throw responseFailure;
+    stage = "source_response";
+    const response = responseGuard.finish();
     stage = "schema";
     const proof = attestationSchema.parse(issued);
     stage = "signature";
@@ -57,11 +78,12 @@ if (process.argv.includes("--worker")) {
     const candidateFolder = fileURLToPath(new URL("../.pulse/qualification/", import.meta.url));
     await mkdir(candidateFolder, { recursive: true });
     await writeFile(path.join(candidateFolder, nonce + ".candidate.json"),
-      JSON.stringify({ scenario, source, backend, algorithmType, sdkSignatureValid: true, proof }, null, 2), { mode: 0o600 });
-    outcome = { kind: "proof", proof };
+      JSON.stringify({ scenario, source, backend, algorithmType, sdkSignatureValid: true, response, proof }, null, 2), { mode: 0o600 });
+    outcome = { kind: "proof", response, proof };
   } catch (error) {
     const rawCode = error?.code;
-    const code = typeof rawCode === "string" && /^(?:-?\d{4,8}|credentials_missing|init_rejected|signature_invalid|timeout)$/.test(rawCode) ? rawCode : "qualification_failed";
+    const code = error instanceof SourcePolicyError ? error.code :
+      typeof rawCode === "string" && /^(?:-?\d{4,8}|credentials_missing|init_rejected|signature_invalid|timeout)$/.test(rawCode) ? rawCode : "qualification_failed";
     outcome = { kind: "failure", stage, code };
   } finally {
     try { await sdk?.close(); } catch { /* The parent also terminates the isolated process. */ }
@@ -78,7 +100,7 @@ if (process.argv.includes("--worker")) {
     execArgv: ["--max-old-space-size=256"],
   });
   try {
-    const proof = await new Promise((resolve, reject) => {
+    const { proof, response } = await new Promise((resolve, reject) => {
       const deadline = setTimeout(() => { child.kill(); reject(new Error("qualification_deadline")); }, 125_000);
       function finish(error, value) {
         clearTimeout(deadline);
@@ -94,7 +116,16 @@ if (process.argv.includes("--worker")) {
             finish(new ExpectedPredicateRejection());
           } else finish(new Error("Primus " + message.stage + " failed with code " + message.code));
         } else if (message?.kind === "proof") {
-          try { finish(undefined, attestationSchema.parse(message.proof)); }
+          try {
+            const response = message.response;
+            if (!response || response.status !== 200 ||
+              !/^application\/(?:json|[a-z0-9!#$&^_.+-]+\+json)$/.test(response.contentType) ||
+              !Number.isSafeInteger(response.wireBytes) || response.wireBytes < 1 || response.wireBytes > defaultHttpResponseLimits.maxWireBytes ||
+              !Number.isSafeInteger(response.bodyBytes) || response.bodyBytes < 1 || response.bodyBytes > defaultHttpResponseLimits.maxBodyBytes) {
+              throw new Error("qualification_response_invalid");
+            }
+            finish(undefined, { proof: attestationSchema.parse(message.proof), response });
+          }
           catch { finish(new Error("qualification_artifact_invalid")); }
         }
       });
@@ -132,9 +163,9 @@ if (process.argv.includes("--worker")) {
     const folder = fileURLToPath(new URL("../.pulse/qualification/", import.meta.url));
     await mkdir(folder, { recursive: true });
     const artifact = path.join(folder, nonce + ".json");
-    await writeFile(artifact, JSON.stringify({ scenario, source, backend, algorithmType, sdkSignatureValid: true, verification, tamperedProofRejected, proof }, null, 2), { mode: 0o600 });
+    await writeFile(artifact, JSON.stringify({ scenario, source, backend, algorithmType, sdkSignatureValid: true, verification, tamperedProofRejected, response, proof }, null, 2), { mode: 0o600 });
     console.info(JSON.stringify({ status: "public_fixture_verified", scenario, sdkSignatureValid: true,
-      backend, algorithmType, verification, tamperedProofRejected, artifact: path.relative(process.cwd(), artifact), transportPolicyQualification: "pending" }));
+      backend, algorithmType, verification, tamperedProofRejected, response, artifact: path.relative(process.cwd(), artifact), transportPolicyQualification: "pending" }));
   } catch (error) {
     if (error instanceof ExpectedPredicateRejection) {
       console.info(JSON.stringify({ status: "false_predicates_rejected", scenario, code: "00104",

@@ -22,6 +22,14 @@ const messages = {
   source_cancelled: "Source validation was cancelled.",
   source_busy: "Source validation is busy. Try again shortly.",
   source_transport_unqualified: "The Primus connection policy for this source is awaiting qualification.",
+  source_response_invalid: "The source returned an incomplete or unsupported HTTP response.",
+  source_redirect_rejected: "This source redirected the request. Use an approved source destination.",
+  source_http_failed: "The source did not return a successful data response.",
+  source_response_too_large: "The source response exceeds the configured size limit.",
+  source_response_encoding: "The source must return an uncompressed response.",
+  source_response_type: "The source must return a supported JSON response.",
+  source_json_invalid: "The source response is not unambiguous UTF-8 JSON.",
+  source_json_complexity: "The source JSON exceeds the configured parsing limits.",
 } as const;
 
 export class SourcePolicyError extends Error {

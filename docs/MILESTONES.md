@@ -37,6 +37,8 @@ Deliver the complete source policy before paid proof execution.
 
 Acceptance — an approved public request succeeds on the attestation transport, every prohibited destination fails there, cancellation releases resources, and a rejected source has zero payment settlements. Record any Primus transport capability requiring upstream confirmation as a concrete live-qualification blocker.
 
+Additional implementation — `HttpResponseGuard` now validates the actual Primus HTTP stream and is wired into the public qualification command. Ten guard tests and real guarded proof evidence cover status/content-type checks, redirect rejection, framing, compression rejection, byte/chunk limits, JSON limits and privacy. The guarded public proof passed the existing Base verifier at block `73211379`. See [transport evidence](TRANSPORT.md#implemented-http-stream-guard). This does not mark source IP pinning or worker egress complete. A direct native MPC/Vercel Sandbox transport is proposed for owner approval so launch need not wait for the upstream interface question.
+
 ## 4. Headless public proof
 
 Status — public SDK and Base verifier qualification implemented; API worker integration remains pending milestone 3's transport acceptance.

@@ -42,6 +42,28 @@ Qualification requires a supported attestor/relay enforcement interface or a doc
 
 The current public proof evidence uses WASM/ProxyTLS. Production must follow the agreed Vercel deployment pattern. Changes to that architecture or additional infrastructure require user approval before implementation.
 
+## Live WASM connection observation
+
+On 21 December 2026 (Europe/Samara), a fixed public JSONPlaceholder request ran through the unmodified Core SDK 0.3.9 WASM/ProxyTLS path. An observer recorded only WebSocket destination names, frame sizes, frame tags and the location of the known public source hostname. It did not change request bytes or record raw frames, TLS payloads or credentials.
+
+The trace shows `/algorithm-proxy` and `/algoproxy` connections to the Primus relay, with the public source hostname present in the first source-proxy frame. The original proof retains the requested HTTPS URL and selected title. Local SDK verification succeeded, and the existing Base verifier accepted it at block `73037064`. [Sanitized trace and original public proof](evidence/primus-proxy-transport.json).
+
+This is a positive test of the actual transport path. It does not establish which IP the remote relay connected to, its redirect policy, response/decompression limits or rejection of a changed DNS answer. Those remain required acceptance evidence. Neither observer instrumentation nor a Vercel-side DNS lookup can supply the remote connection's enforcement policy.
+
+The supported integration question is whether Primus provides a source-connection policy API or a documented compatible relay interface for these controls. No SDK mode, relay protocol, Vercel project setting or deployment architecture was changed during this investigation.
+
+## Implemented HTTP stream guard
+
+The SDK's documented `stream` and `onProgress` options expose the actual HTTP response bytes. Live qualification confirmed that the callback includes the status line, header section and body, including a header/body split across separate callbacks. `src/server/httpResponseGuard.ts` validates those bytes without a separate fetch.
+
+The guard rejects redirects, unsuccessful status, non-JSON MIME types, compressed content, malformed or ambiguous framing, duplicate critical headers, incomplete bodies, extra responses, invalid UTF-8/JSON and duplicate decoded JSON keys. It bounds header, body and wire bytes, chunk count, nesting and total property names. It supports Content-Length, bounded chunked bodies without trailers and close-delimited bodies completed by the SDK. A failure remains terminal even if a caller swallows the callback error. `finish()` is required before accepting the proof and exports only policy metadata.
+
+The operator command `npm run qualify:primus` integrates the guard with the pinned WASM/ProxyTLS SDK. A progress callback rejection alone is insufficient cancellation: the worker sends a sanitized failure and exits, and its parent terminates the isolated process. The controller must apply the same hard-stop rule in a production transport.
+
+The live guarded public proof passed the existing Base verifier at block `73211379`. Its actual response was HTTP 200, `application/json`, 1,107 wire bytes and 83 body bytes. [Original proof and guard metadata](evidence/primus-http-response.json). The ten dedicated guard tests exercise split streams, framing, redirects, compression, size, parser budgets and diagnostic privacy. Guard metadata is service-observed and is not added to or represented as a field signed by Primus.
+
+Source IP pinning and isolated direct egress still require actual transport qualification. A supported-interface question was posted with the product owner's approval as [Primus SDK issue 22](https://github.com/primus-labs/zktls-core-sdk/issues/22). A reply is not a launch prerequisite: native MPC direct connections in Vercel Sandbox are proposed as an alternative, subject to the owner's approval and live acceptance. No alternative runtime has been provisioned or enabled.
+
 ## Response-format regression
 
 The first public test used this repository's raw JSON file served by `raw.githubusercontent.com`. It was delivered as `text/plain`. The observed signed SDK output placed the complete response body under each requested field and used empty `parseType` strings. The receipt guard rejected the result, and it was not published as a verified field receipt. `fixtures/public-source.json` is retained as the public non-JSON-content-type regression input.
