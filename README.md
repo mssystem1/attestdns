@@ -6,7 +6,7 @@ The user selected AttestDNS as the product name. Product source lives in `apps/a
 
 ## Current implementation
 
-Milestones 1–3 are complete: [UI/UX specification](docs/UX.md), API foundation and the approved application source checks. A clean standalone checkout passes 106 tests, type checking, server build and the full SDK import. Public reveal/predicate proofs verify with the pinned SDK and the existing Base verifier; modified data is rejected. The latest [source-screened and stream-guarded proof](docs/evidence/primus-source-policy.json) passed Base verification at block `73340083`. API worker wiring, authenticated sources, settlement and the fully wired browser remain in their subsequent milestones. The API currently advertises no live paid rail.
+Milestones 1–4 deliver the [UI/UX specification](docs/UX.md), API foundation, approved source checks and reusable headless public proof service. The current suite passes 126 tests, type checking and server build. The [original service proof](docs/evidence/primus-public-service.json) passed the parent's signature/policy checks and the existing Base verifier at block `73353414`; modified data was rejected. Authenticated sources, remaining disclosure coverage, settlement and the fully wired browser remain in their subsequent milestones. The API currently advertises no live paid rail.
 
 ## Local API development
 
@@ -28,6 +28,8 @@ On Windows PowerShell, use `npm.cmd` when the machine's script execution policy 
 The Primus dependency is pinned to Core SDK 0.3.9. The initial install skips native-addon install scripts. Headless proof qualification uses the SDK's WASM backend in milestone 4. Run the dedicated qualification before enabling a live endpoint.
 
 The product declares `tslib` as a runtime dependency because Core SDK 0.3.9 imports it while listing it only as a development dependency. Standalone CI checks the complete SDK import and verifies the public proof artifacts without Primus credentials.
+
+`npm run qualify:public` exercises the reusable public GET/reveal service used by API job orchestration. It checks fresh source policy, job/request context, guarded response, parent signature/disclosure policy and the existing Base verifier, then requires a modified-data revert. It consumes at most one Primus project quota unit per invocation and makes no buyer payment or wallet transaction. [Service signatures, resource limits and workflow](docs/PUBLIC_PROOF.md) explain how subsequent payment/job milestones call it.
 
 Configure `PRIMUS_APP_ID_ATTESTDNS` and `PRIMUS_APP_SECRET_ATTESTDNS` in the workspace `.env` when developing inside PULSE, or in this product's `.env` for a standalone checkout. Process environment values take precedence, followed by the product `.env`, then the PULSE workspace `.env`. AttestDNS loads an explicit configuration allowlist and never falls back to another product's Primus project. `npm run check:env` reports presence and format without printing credentials. Use `ATTESTDNS_HOST` and `ATTESTDNS_PORT` for the API bind address and port. A valid credential format is distinct from a successful live attestation.
 

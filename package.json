@@ -18,6 +18,7 @@
     "check:payments": "tsx src/server/checkPayments.ts",
     "check:sources": "tsx src/server/checkSources.ts",
     "qualify:primus": "npm run build && node scripts/qualify-primus.mjs",
+    "qualify:public": "npm run build && node scripts/qualify-public-service.mjs",
     "test": "tsx --test src/**/*.test.ts",
     "start": "node dist/server/index.js",
     "export": "node scripts/export-repository.mjs"

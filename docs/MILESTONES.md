@@ -49,11 +49,11 @@ Final acceptance — the clean standalone checkout passes all 104 tests, type ch
 
 ## 4. Headless public proof
 
-Status — public SDK and Base verifier qualification implemented; reusable API worker integration remains in this milestone, following milestone 3's application source checks.
+Status — implemented and live-qualified. The reusable server service follows milestone 3's approved source checks. Paid HTTP orchestration remains in milestones 8 and 9.
 
 Run the pinned Primus Core SDK against a controlled public HTTPS source. Check signature, exact source, recipient, selectors, conditions, context and freshness. Verify independently through an advertised Primus verifier. Record the real artifact without credentials.
 
-Evidence — real public [reveal](evidence/primus-public-reveal.json) and [predicate](evidence/primus-public-predicates.json) artifacts passed local SDK verification and Base `eth_call`. Modified data caused a verifier revert. The operator CLI uses a fixed public JSON test record and no wallet transaction. `proofPolicy.ts` checks source/recipient, exact selectors, signed conditions, context, lifetime and export disclosure. These checks are reused by offline tests against the real artifacts. This status does not complete dynamic-source transport or paid API acceptance.
+Evidence — `publicProofEngine.ts`, `publicProofWorker.ts` and `primusWorkerProcess.ts` implement reviewed request/job binding, fresh source validation, bounded SDK execution, actual stream checks, awaited progress, cancellation, parent signature/policy verification and independent Base verification. Execution limits cover the whole worker/verifier lifetime. The [original service proof](evidence/primus-public-service.json) passed at Base block `73353414`, with a modified-data verifier revert, 40,242 ms execution, zero payment settlements and zero buyer transactions. `npm run qualify:public` reproduces this real service path. Twenty new tests cover real child lifecycle/IPC/progress, source/stream failures, signature/disclosure/context checks, immutable inputs, execution limits and cancellation of an actual pending RPC. The expanded local suite passes 126 tests plus type checking and build. [Server integration and workflow](PUBLIC_PROOF.md).
 
 ## 5. Selective disclosure
 

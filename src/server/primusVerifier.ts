@@ -44,16 +44,17 @@ export const primusVerifierAbi = [{
 }] as const;
 
 export class VerifierError extends Error {
-  constructor(readonly code: "verifier_rpc_unavailable" | "verifier_wrong_chain" | "verifier_code_missing" | "verifier_proof_rejected") {
+  constructor(readonly code: "verifier_rpc_unavailable" | "verifier_wrong_chain" | "verifier_code_missing" | "verifier_proof_rejected" | "verifier_cancelled") {
     super(code);
   }
 }
 
 /** Validate an RPC before using it. Each fallback is checked independently and never changes the expected chain. */
-export async function connectVerifier(configuration: VerifierConfiguration): Promise<{ client: PublicClient<HttpTransport>; configuration: VerifierConfiguration }> {
+export async function connectVerifier(configuration: VerifierConfiguration, signal?: AbortSignal): Promise<{ client: PublicClient<HttpTransport>; configuration: VerifierConfiguration }> {
   let failure: VerifierError = new VerifierError("verifier_rpc_unavailable");
   for (const url of configuration.rpcUrls) {
-    const client = createPublicClient({ transport: http(url, { timeout: 8_000, retryCount: 0 }) });
+    if (signal?.aborted) throw new VerifierError("verifier_cancelled");
+    const client = createPublicClient({ transport: http(url, { timeout: 8_000, retryCount: 0, fetchOptions: { signal } }) });
     try {
       if (await client.getChainId() !== configuration.chainId) {
         failure = new VerifierError("verifier_wrong_chain");
@@ -65,15 +66,15 @@ export async function connectVerifier(configuration: VerifierConfiguration): Pro
         continue;
       }
       return { client, configuration };
-    } catch { /* Do not expose RPC URLs, provider messages or access tokens. */ }
+    } catch { if (signal?.aborted) throw new VerifierError("verifier_cancelled"); /* Keep provider diagnostics private. */ }
   }
   throw failure;
 }
 
 /** Read call only. Caller must decide whether disclosing these selected proof fields to its RPC is permitted. */
-export async function verifyThroughPrimusContract(configuration: VerifierConfiguration, artifact: unknown) {
+export async function verifyThroughPrimusContract(configuration: VerifierConfiguration, artifact: unknown, signal?: AbortSignal) {
   const proof = attestationSchema.parse(artifact);
-  const { client } = await connectVerifier(configuration);
+  const { client } = await connectVerifier(configuration, signal);
   try {
     const blockNumber = await client.getBlockNumber();
     await client.readContract({ address: configuration.address, abi: primusVerifierAbi, functionName: "verifyAttestation",
@@ -85,6 +86,7 @@ export async function verifyThroughPrimusContract(configuration: VerifierConfigu
     });
     return { network: configuration.caip2, verifier: configuration.address, blockNumber: blockNumber.toString(), valid: true };
   } catch (error) {
+    if (signal?.aborted) throw new VerifierError("verifier_cancelled");
     const reverted = error instanceof BaseError && error.walk(cause => cause instanceof ContractFunctionRevertedError);
     throw new VerifierError(reverted instanceof ContractFunctionRevertedError ? "verifier_proof_rejected" : "verifier_rpc_unavailable");
   }

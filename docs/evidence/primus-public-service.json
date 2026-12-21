@@ -1,0 +1,83 @@
+{
+  "scenario": "public_api_service",
+  "source": "https://jsonplaceholder.typicode.com/todos/1",
+  "backend": "wasm",
+  "algorithmType": "proxytls",
+  "jobId": "att_fdc0ba62d7e01bdea6522718da49edbd",
+  "requestHash": "3c77e2e3fcf544738a11f751cc8ebe7b0d37a2751024d51971e3331b29b7f313",
+  "proof": {
+    "recipient": "0x1111111111111111111111111111111111111111",
+    "request": {
+      "url": "https://jsonplaceholder.typicode.com/todos/1",
+      "header": "",
+      "method": "GET",
+      "body": ""
+    },
+    "reponseResolve": [
+      {
+        "keyName": "title",
+        "parseType": "",
+        "parsePath": "$.title"
+      },
+      {
+        "keyName": "taskId",
+        "parseType": "",
+        "parsePath": "$.id"
+      }
+    ],
+    "data": "{\"taskId\":\"1\",\"title\":\"delectus aut autem\"}",
+    "attConditions": "[{\"op\":\"REVEAL_STRING\",\"field\":\"$.title\",\"reveal_id\":\"title\"},{\"op\":\"REVEAL_STRING\",\"field\":\"$.id\",\"reveal_id\":\"taskId\"}]",
+    "timestamp": 1797861054907,
+    "additionParams": "{\"attestdnsJob\":\"att_fdc0ba62d7e01bdea6522718da49edbd\",\"algorithmType\":\"proxytls\",\"sourcePolicyVersion\":\"attestdns-https-v3\",\"requestHash\":\"3c77e2e3fcf544738a11f751cc8ebe7b0d37a2751024d51971e3331b29b7f313\"}",
+    "attestors": [
+      {
+        "attestorAddr": "0x5ed3176045f68617b0958a61ac1868875c98c14d",
+        "url": "https://primuslabs.xyz"
+      }
+    ],
+    "signatures": [
+      "0xa201ba33102ae0efd9dd99c6fdd19fbf14fcf0acb22cd82aefb11b214a15cabf47ab31fa224025bfe0e0a80655d1ff78c3d0fb01a48971b7c6a8894ca75645531c"
+    ]
+  },
+  "claims": [
+    {
+      "name": "title",
+      "operation": "reveal",
+      "value": "delectus aut autem"
+    },
+    {
+      "name": "taskId",
+      "operation": "reveal",
+      "value": "1"
+    }
+  ],
+  "verification": {
+    "network": "eip155:8453",
+    "verifier": "0xCE7cefB3B5A7eB44B59F60327A53c9Ce53B0afdE",
+    "blockNumber": "73353414",
+    "valid": true
+  },
+  "response": {
+    "status": 200,
+    "contentType": "application/json",
+    "wireBytes": 1024,
+    "bodyBytes": 83
+  },
+  "sourceValidation": {
+    "policyVersion": "attestdns-https-v3",
+    "requestHash": "3c77e2e3fcf544738a11f751cc8ebe7b0d37a2751024d51971e3331b29b7f313",
+    "dnssec": "insecure",
+    "validatedAt": 1797861033806,
+    "destinationExpiresAt": 1797861048806,
+    "addressFamilies": [
+      4,
+      6
+    ]
+  },
+  "sdkSignatureValid": true,
+  "startedAt": 1797861018454,
+  "completedAt": 1797861058696,
+  "tamperedProofRejected": true,
+  "paymentSettlements": 0,
+  "buyerTransactions": 0
+}

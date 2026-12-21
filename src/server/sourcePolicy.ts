@@ -32,6 +32,10 @@ const messages = {
   source_json_complexity: "The source JSON exceeds the configured parsing limits.",
 } as const;
 
+export function isSourcePolicyErrorCode(value: unknown): value is keyof typeof messages {
+  return typeof value === "string" && Object.hasOwn(messages, value);
+}
+
 export class SourcePolicyError extends Error {
   readonly retryable: boolean;
   constructor(readonly code: keyof typeof messages, readonly status = 422) {

@@ -64,3 +64,28 @@ test("an RPC failure cannot count as successful rejection of a modified proof", 
   await assert.rejects(verifyThroughPrimusContract(configuration([rpc.url]), artifact),
     error => error instanceof VerifierError && error.code === "verifier_rpc_unavailable");
 });
+
+test("cancellation closes an actual pending RPC and never advances to a fallback", async context => {
+  let started!: () => void;
+  let disconnected!: () => void;
+  let calls = 0;
+  const ready = new Promise<void>(resolve => { started = resolve; });
+  const closed = new Promise<void>(resolve => { disconnected = resolve; });
+  const server = createServer((_request, response) => {
+    calls++;
+    response.once("close", disconnected);
+    response.writeHead(200, { "Content-Type": "application/json" });
+    response.write('{"jsonrpc":"2.0"');
+    started();
+  }).listen(0, "127.0.0.1");
+  context.after(() => { server.closeAllConnections(); server.close(); });
+  await once(server, "listening");
+  const url = "http://127.0.0.1:" + (server.address() as AddressInfo).port;
+  const cancellation = new AbortController();
+  const pending = connectVerifier(configuration([url, url]), cancellation.signal);
+  await ready;
+  cancellation.abort(new Error("private-abort-reason"));
+  await assert.rejects(pending, error => error instanceof VerifierError && error.code === "verifier_cancelled");
+  await closed;
+  assert.equal(calls, 1);
+});
