@@ -6,7 +6,7 @@ The user selected AttestDNS as the product name. Product source lives in `apps/a
 
 ## Current implementation
 
-The public Base workflow is implemented: source and claim builder, PULSE wallet/funding drawer, reviewed USDC authorization, bounded Primus proof, independent existing Base verifier check, durable settlement/recovery, original receipt export and private wallet history. The complete API/unit suite passes **144 tests**, type checking and the browser build.
+The public Base workflow is implemented: source and claim builder, PULSE wallet/funding drawer, reviewed USDC authorization, bounded Primus proof, independent existing Base verifier check, durable settlement/recovery, original receipt export and private wallet history. The complete API/unit suite passes **164 tests**, type checking and the browser build.
 
 A real owner-approved purchase debited **0.01 USDC**, verified the original proof, confirmed the native-USDC authorization and transfer in Base transaction [0xfe384594...c72fd347](https://basescan.org/tx/0xfe384594dda5e803c9d64bf49a65d462d86c0a94543f4625f79889b8c72fd347), and reopened the receipt through wallet-signed history in a fresh API process. Buyer transaction count and ETH balance stayed unchanged. The approved test wallet held ETH; this is not a zero-ETH-balance acceptance claim. [Sanitized original evidence](docs/evidence/base-x402-purchase.json).
 
@@ -152,6 +152,12 @@ For each private source, check the original signed request metadata and disclose
 - [OWASP SSRF prevention](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html)
 - [TermiX network configuration](https://docs.termix.ai/aacp/network)
 - [TermiX receipt/artifact delivery](https://docs.termix.ai/api-reference/orders)
+
+## Standalone agent buyer
+
+The public buyer client requires a buyer signer, reviewed merchant address, USDC cap and private journal. It uses no Primus, facilitator or server-storage secrets. Run `npm run build`, then `npm run buyer -- --help`. The CLI supports deliberate purchase with `--spend` and keyless recovery with `--resume`. [Setup, library signatures and recovery diagrams](docs/AGENT_BUYER.md).
+
+The isolated live buyer spent exactly **0.01 USDC**, independently checked the original Primus signature, existing Base verifier and matching native-USDC transfer/authorization, and recovered the same receipt in a fresh process with no signing key. Buyer ETH and transaction count stayed unchanged. [Original buyer evidence](docs/evidence/standalone-buyer-live.json).
 
 ## Browser and deployment checks
 

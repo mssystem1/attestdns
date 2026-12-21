@@ -1,0 +1,63 @@
+{
+  "checkedAt": "2026-12-21T23:14:40.387Z",
+  "landing": {
+    "url": "https://www.ai-pulse.tech/",
+    "descriptionImmediatelyAfterThesisStamp": true,
+    "statsImmediatelyAfterThesisStamp": true,
+    "productLink": "https://www.ai-pulse.tech/attestdns/",
+    "mobileWidth": 360,
+    "documentWidth": 360
+  },
+  "routes": [
+    {
+      "path": "/attestdns",
+      "status": 200,
+      "finalUrl": "https://www.ai-pulse.tech/attestdns",
+      "attestdnsHTML": true
+    },
+    {
+      "path": "/attestdns/",
+      "status": 200,
+      "finalUrl": "https://www.ai-pulse.tech/attestdns/",
+      "attestdnsHTML": true
+    },
+    {
+      "path": "/attestdns/history",
+      "status": 200,
+      "finalUrl": "https://www.ai-pulse.tech/attestdns/history",
+      "attestdnsHTML": true
+    },
+    {
+      "path": "/attestdns/api/healthz",
+      "status": 200,
+      "finalUrl": "https://www.ai-pulse.tech/attestdns/api/healthz",
+      "data": {
+        "status": "ok",
+        "apiVersion": "1.0.0",
+        "product": "AttestDNS by PULSE x402",
+        "ready": true
+      }
+    },
+    {
+      "path": "/attestdns/api/stats",
+      "status": 200,
+      "finalUrl": "https://www.ai-pulse.tech/attestdns/api/stats",
+      "data": {
+        "attestations": 4,
+        "wallets": 1,
+        "sources": 1,
+        "network": "eip155:8453",
+        "updatedAt": "2026-12-21T23:14:38.666Z"
+      }
+    }
+  ],
+  "productMobile": {
+    "checkedAt": "2026-12-21T23:13:05.835Z",
+    "width": 360,
+    "documentWidth": 360,
+    "noHorizontalOverflow": true
+  },
+  "liveFundingEvidence": "browser-base-x402.json",
+  "liveAgentEvidence": "standalone-buyer-live.json",
+  "scope": "Public route and Base launch acceptance; authenticated connectors and TermiX retain separate milestone status."
+}

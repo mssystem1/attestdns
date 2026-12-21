@@ -101,7 +101,7 @@ Evidence: walletSession.ts consumes challenges atomically and creates domain-bou
 
 ## 11. API integration tests
 
-Status — Implemented: 144 API/unit tests pass; the existing credential-free CI includes API tests and both builds.
+Status — Implemented: 164 API/unit tests pass; the existing credential-free CI includes API tests and both builds.
 
 Exercise schemas, payment headers, altered quotes, incorrect payee/asset/network, expiration, malformed proof, source failure, concurrency, cancellation, CORS, history authorization and redacted errors. Run API tests in CI.
 
@@ -153,13 +153,15 @@ Additional coverage: scripts/browser.e2e.mts now starts its own built-UI preview
 
 ## 17. Agent end-to-end tests
 
-Status — Real public Base API and browser purchases pass on Vercel; authenticated-agent cases await milestone 7.
+Status — Standalone buyer implemented and live-qualified for public Base purchases and keyless recovery; authenticated-agent cases await milestone 7.
 
 The buyer CLI handles 402, reviewed origin/recipient/asset/network, spend limits, authorization, polling, independent verification and lost-response recovery. Test the public HTTP entry points and exactly one settlement.
 
 Evidence: scripts/qualify-base.mjs completed a real 0.01 USDC purchase, checked the original signature, confirmed zero buyer transactions/unchanged ETH and recovered the same receipt in a fresh process and wallet session. Public artifact: docs/evidence/base-x402-purchase.json.
 
 Hosted API job att_b530568f34300b4fbebfb00551388243 and public browser job att_8de5713763ea81b1fa8e27e3c1f61a06 completed with original SDK signatures, independent Base checks, confirmed payments and wallet-owned recovery. See docs/evidence/hosted-base-x402.json and docs/evidence/browser-base-x402.json.
+
+Standalone implementation: src/client/buyer.ts, journal.ts, verifyReceipt.ts and cli.ts provide the public buyer without server credentials. Tests cover caps and altered terms, redirects, receipt/nonce checks, signer interruption, lost responses, expired worker leases and file-journal ownership. A real isolated client spent 0.01 USDC in transaction 0xbeac35a690f937bf00962a065f248761c04becda2dae17494287aec5b806aed3; proof signature, Base verifier and native-USDC events passed. Fresh-process recovery passed with no signing key and no server credentials. [Client setup, interfaces and diagrams](AGENT_BUYER.md); [original evidence](evidence/standalone-buyer-live.json).
 
 ## 18. On-chain verification and publication
 
@@ -205,4 +207,6 @@ Status — Base public launch deployed. Landing placement, slash/deep-link routi
 
 Mount `/attestdns/` under the approved product name. Add description immediately below ThesisStamp's description and genuine aggregate activity below ThesisStamp's stats. Verify deep links, assets, API proxy, payment headers, privacy and existing PULSE/ThesisStamp routes. Finish README system, dataflow, browser, agent, settlement and recovery diagrams with exact setup and reproducible test evidence.
 
-PULSE production preserves its previous source except the approved AttestDNS landing description, activity block and subpath proxy. Both /attestdns and /attestdns/ return the product. Live browser acceptance passed through the canonical public route; API/unit CI passes 144 tests and both builds. Product docs retain system, dataflow, browser, agent, settlement and recovery diagrams.
+PULSE production preserves its previous source except the approved AttestDNS landing description, activity block and subpath proxy. Both /attestdns and /attestdns/ return the product. Live browser acceptance passed through the canonical public route. The API/unit suite passes 164 tests; credential-free CI also checks both builds and five browser flows. Product docs retain system, dataflow, browser, agent, settlement and recovery diagrams.
+
+The final [public-route recheck](evidence/public-route-recheck.json) confirms HTTP 200 for both URL forms and the history deep link, API readiness, real aggregate counts, exact landing placement and mobile overflow checks. The original funded browser swap/payment evidence is retained separately.

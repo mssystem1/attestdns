@@ -1,0 +1,6 @@
+{
+  "targetUrl": "https://raw.githack.com/mssystem1/attestdns/main/fixtures/public-source.json",
+  "claims": [
+    { "name": "status", "path": "$.status", "operation": "equals", "value": "READY" }
+  ]
+}

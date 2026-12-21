@@ -25,7 +25,8 @@
     "export": "node scripts/export-repository.mjs",
     "build:vercel": "npm run build && npm run build:web",
     "qualify:base": "npm run build && node scripts/qualify-base.mjs",
-    "test:browser": "tsx --test scripts/browser.e2e.mts"
+    "test:browser": "tsx --test scripts/browser.e2e.mts",
+    "buyer": "node dist/client/cli.js"
   },
   "dependencies": {
     "@circle-fin/x402-batching": "3.2.0",

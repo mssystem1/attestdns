@@ -1,0 +1,119 @@
+{
+  "receipt": {
+    "apiVersion": "1.0.0",
+    "product": "AttestDNS by PULSE x402",
+    "id": "att_afab65daaa29d80940ad0d9c1da23a32",
+    "request": {
+      "targetUrl": "https://raw.githack.com/mssystem1/attestdns/main/fixtures/public-source.json",
+      "method": "GET",
+      "inputs": {},
+      "claims": [
+        {
+          "name": "status",
+          "path": "$.status",
+          "operation": "equals",
+          "value": "READY"
+        }
+      ],
+      "recipient": "0xDa64eefe238283717d8Ef0e2B8876b3a7643142f"
+    },
+    "requestHash": "05eaa736ea6d5d9464743cd9da9c0be0f0fd5bca63916e68212b1c6b9e0f6afc",
+    "proof": {
+      "recipient": "0xda64eefe238283717d8ef0e2b8876b3a7643142f",
+      "request": {
+        "url": "https://raw.githack.com/mssystem1/attestdns/main/fixtures/public-source.json",
+        "header": "",
+        "method": "GET",
+        "body": ""
+      },
+      "reponseResolve": [
+        {
+          "keyName": "status",
+          "parseType": "",
+          "parsePath": "$.status"
+        }
+      ],
+      "data": "{}",
+      "attConditions": "[{\"op\":\"STREQ\",\"field\":\"$.status\",\"value\":\"READY\",\"reveal_id\":\"status\"}]",
+      "timestamp": 1797893901469,
+      "additionParams": "{\"attestdnsJob\":\"att_afab65daaa29d80940ad0d9c1da23a32\",\"algorithmType\":\"proxytls\",\"sourcePolicyVersion\":\"attestdns-https-v3\",\"requestHash\":\"05eaa736ea6d5d9464743cd9da9c0be0f0fd5bca63916e68212b1c6b9e0f6afc\"}",
+      "attestors": [
+        {
+          "attestorAddr": "0x5ed3176045f68617b0958a61ac1868875c98c14d",
+          "url": "https://primuslabs.xyz"
+        }
+      ],
+      "signatures": [
+        "0x9af20c5c1710bd78a9a474af7e5951930656ef4fa9c16372d61dd0e8ac82ae1e662fb294e94293e060534e2528a320aa44841b7edbe6ff37761d9f74e76618ce1b"
+      ]
+    },
+    "claims": [
+      {
+        "name": "status",
+        "operation": "equals",
+        "assertion": "satisfied"
+      }
+    ],
+    "verification": {
+      "network": "eip155:8453",
+      "verifier": "0xCE7cefB3B5A7eB44B59F60327A53c9Ce53B0afdE",
+      "blockNumber": "73517636",
+      "valid": true
+    },
+    "observations": {
+      "source": {
+        "policyVersion": "attestdns-https-v3",
+        "requestHash": "05eaa736ea6d5d9464743cd9da9c0be0f0fd5bca63916e68212b1c6b9e0f6afc",
+        "dnssec": "secure",
+        "validatedAt": 1797893891584,
+        "destinationExpiresAt": 1797893921584,
+        "addressFamilies": [
+          4,
+          6
+        ]
+      },
+      "response": {
+        "status": 200,
+        "contentType": "application/json",
+        "wireBytes": 1388,
+        "bodyBytes": 159
+      }
+    },
+    "payment": {
+      "success": true,
+      "network": "eip155:8453",
+      "payer": "0xda64eefe238283717d8ef0e2b8876b3a7643142f",
+      "transaction": "0xbeac35a690f937bf00962a065f248761c04becda2dae17494287aec5b806aed3",
+      "amount": "10000",
+      "blockNumber": "73517639"
+    },
+    "createdAt": "2026-12-21T22:58:08.799Z",
+    "completedAt": "2026-12-21T22:58:23.427Z",
+    "paymentResponseHeader": "eyJzdWNjZXNzIjp0cnVlLCJuZXR3b3JrIjoiZWlwMTU1Ojg0NTMiLCJwYXllciI6IjB4ZGE2NGVlZmUyMzgyODM3MTdkOGVmMGUyYjg4NzZiM2E3NjQzMTQyZiIsInRyYW5zYWN0aW9uIjoiMHhiZWFjMzVhNjkwZjkzN2JmMDA5NjJhMDY1ZjI0ODc2MWMwNGJlY2RhMmRhZTE3NDk0Mjg3YWVjNWI4MDZhZWQzIiwiYW1vdW50IjoiMTAwMDAiLCJibG9ja051bWJlciI6IjczNTE3NjM5In0="
+  },
+  "client": {
+    "jobId": "att_afab65daaa29d80940ad0d9c1da23a32",
+    "status": "completed",
+    "feeUSDC": "0.01",
+    "paymentTransaction": "0xbeac35a690f937bf00962a065f248761c04becda2dae17494287aec5b806aed3",
+    "sdkSignatureValid": true,
+    "paymentVerified": true,
+    "verifier": "0xCE7cefB3B5A7eB44B59F60327A53c9Ce53B0afdE",
+    "verificationBlock": "73517665"
+  },
+  "feeUSDC": "0.01",
+  "buyerTransactions": 0,
+  "buyerETHUnchanged": true,
+  "usdcDebitAtomic": "10000",
+  "buyerOnlyEnvironment": true,
+  "completedAt": "2026-12-21T22:58:30.502Z",
+  "freshProcessKeylessRecovery": {
+    "passed": true,
+    "jobId": "att_afab65daaa29d80940ad0d9c1da23a32",
+    "signingKeyProvided": false,
+    "serverCredentialsProvided": false,
+    "verificationBlock": "73518199"
+  },
+  "merchantAddress": "0xa05b83c9a2228b1f4e32952a71e5b189df4f3973",
+  "approvedMaximumUSDC": "0.01"
+}
