@@ -17,6 +17,7 @@ npm ci --ignore-scripts
 npm run typecheck
 npm run check:env
 npm run check:verifiers
+npm run check:sources
 npm test
 npm run build
 npm run dev
@@ -35,6 +36,8 @@ Production follows PULSE and ThesisStamp's Vercel deployment pattern. Set `PRIMU
 `.env.example` includes existing Primus enterprise verifier addresses for Base, Arbitrum and X Layer, plus the matching PULSE backend RPC names. `ATTESTDNS_VERIFIER_NETWORKS=base` selects the initial candidate. `npm run check:verifiers` checks the RPC chain ID and contract bytecode. It submits no transaction and reports proof acceptance separately. Configuring an address does not automatically list it as a qualified verifier.
 
 The operator-only `npm run qualify:primus` command runs one SDK proof against the [public JSONPlaceholder test record](https://jsonplaceholder.typicode.com/todos/1). It uses the product's Primus credentials and may consume one Primus project quota unit. The command checks source/recipient/selectors/context/freshness/disclosure and SDK signature, calls the existing Base verifier, and requires a modified-data negative control to revert. `-- --predicates` tests equality/threshold assertions. `-- --false-predicates` checks that unmet assertions return `00104` without an attestation. `-- --ecdsa` selects the documented ECDSA TLS cipher. The backend is WASM/ProxyTLS.
+
+Source preparation uses a fixed keyless Cloudflare filtering DoH API independently of Primus. `npm run check:sources` checks the actual default source policy against signed, blocked and broken-DNSSEC public test names without attestation credentials, source-page fetches, payments or transactions. [DNS policy, limits and evidence](docs/DNS.md) distinguish source screening from enforcement on Primus's remote connection. The owner-directed demo is Base-only; additional payment chains follow on request. [Base demo review](docs/BASE_DEMO_REVIEW.md) records SDK fee/gas differences and the rejected Sandbox proposal.
 
 The qualification worker's stdout and stderr are isolated so vendor logs cannot expose credentials. Original public test artifacts are saved under ignored `.pulse/qualification/`. Reviewed public copies are [reveal evidence](docs/evidence/primus-public-reveal.json) and [predicate evidence](docs/evidence/primus-public-predicates.json). This operator test does not qualify arbitrary-source destination enforcement or replace browser/API end-to-end tests.
 

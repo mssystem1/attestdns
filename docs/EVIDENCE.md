@@ -67,7 +67,7 @@ The standalone suite passes 48 tests, including ten dedicated HTTP guard tests a
 
 The fixed public source produced the [guarded original proof](evidence/primus-http-response.json), accepted by the existing Base verifier at block `73211379`. It returned HTTP 200 with JSON content type, 1,107 wire bytes and 83 body bytes. The callback split the header and body across two chunks. Only the selected title is present in the signed data. Source headers and unrelated source fields were not exported, and the actual Primus credential values were checked to be absent from the evidence file.
 
-HTTP status, content type and byte counts in this evidence are observations by the guard, separate from the original Primus-signed fields. This does not qualify private sources, native MPC or actual connection IP pinning. The proposed native MPC/Vercel Sandbox path requires owner approval and live connection-policy tests before activation.
+HTTP status, content type and byte counts in this evidence are observations by the guard, separate from the original Primus-signed fields. This does not qualify private sources, native MPC or actual connection IP pinning. The owner rejected the native MPC/Vercel Sandbox proposal; it must not be implemented as a pending-approved path.
 
 The updated, reproducible `npm run qualify:primus` command also passed with the guard enabled: SDK signature and exact selected fields were valid, Base accepted the proof at block `73212443`, and changed proof data caused a contract revert. That run observed HTTP 200, 1,119 wire bytes and 83 body bytes. Its original operator artifact is retained in ignored `.pulse/qualification/`. No wallet transaction or payment settlement occurred.
 
@@ -78,3 +78,9 @@ Three regression cases first reproduced a bypass of suspension/DNSSEC requiremen
 Six added tests cover the reproduced cases, canonical origin validation, immutable policy binding and the real HTTP entry point. A suspended direct URL receives a structured 503 with `paymentState: not_requested`, no payment challenge, no DNS work and no call to the proof/payment handler. These are request-policy tests; actual direct source connection acceptance remains separate and incomplete.
 
 The final standalone run passes all 54 tests, type checking and the server build.
+
+## External DNS source screening
+
+The current local suite passes 82 tests, type checking and the server build. Thirteen added tests cover the new default Cloudflare filtering DoH resolver through local HTTP fixtures, source policy and the HTTP API: hostname privacy, both address families, DNSSEC requirements, domain blocks, private/mixed responses, negative answers, CNAME/TTL handling, bounds, redirect rejection and cancellation of actual pending requests.
+
+The live `npm run check:sources` also passed through the default `SourcePolicy`: `cloudflare.com` returned authenticated public IPv4/IPv6 answers; the documented benign malware test was blocked; the deliberately invalid DNSSEC domain failed resolution. [Recorded result](evidence/source-dns-screening.json). No SDK proof, buyer payment or transaction was submitted. These are source-screening results, not remote connection-pinning evidence. [Current design review](BASE_DEMO_REVIEW.md) records Base-only demo priority and deferred additional chains.

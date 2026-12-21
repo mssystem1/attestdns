@@ -2,6 +2,8 @@
 
 The design and implementation were authorized on 20 December 2026. The user selected AttestDNS as the product name. This plan contains exactly 24 milestones. Each milestone records implementation evidence and the remaining acceptance checks. A fixture test, an RPC read and a funded transaction are recorded separately.
 
+Owner direction on 21 December 2026 — prioritize a Base-only E2E demonstration for the Primus team. Broader payment networks/RPCs in milestones 19–22 are deferred until the owner requests them, with their requirements retained below. Primus supplies attestation; reuse PULSE payment providers. The owner rejected native MPC/Vercel Sandbox infrastructure. [Base demo research and design review](BASE_DEMO_REVIEW.md) separates external source checks, payment settlement and Primus task/transaction costs. No new SDK mode, runtime or gas payer has been enabled by this review.
+
 ## 1. UI and experience specification
 
 Status — implemented specification.
@@ -37,9 +39,11 @@ Deliver the complete source policy before paid proof execution.
 
 Acceptance — an approved public request succeeds on the attestation transport, every prohibited destination fails there, cancellation releases resources, and a rejected source has zero payment settlements. Record any Primus transport capability requiring upstream confirmation as a concrete live-qualification blocker.
 
-Additional implementation — `HttpResponseGuard` now validates the actual Primus HTTP stream and is wired into the public qualification command. Ten guard tests and real guarded proof evidence cover status/content-type checks, redirect rejection, framing, compression rejection, byte/chunk limits, JSON limits and privacy. The guarded public proof passed the existing Base verifier at block `73211379`. See [transport evidence](TRANSPORT.md#implemented-http-stream-guard). This does not mark source IP pinning or worker egress complete. A direct native MPC/Vercel Sandbox transport is proposed for owner approval so launch need not wait for the upstream interface question.
+Additional implementation — `HttpResponseGuard` validates the actual Primus HTTP stream and is wired into the public qualification command. Ten guard tests and real guarded proof evidence cover status/content-type checks, redirect rejection, framing, compression rejection, byte/chunk limits, JSON limits and privacy. The guarded public proof passed the existing Base verifier at block `73211379`. See [transport evidence](TRANSPORT.md#implemented-http-stream-guard). This does not mark source IP pinning or worker egress complete. The owner rejected the native MPC/Vercel Sandbox proposal. External DNS/source screening has now been researched and live-tested; the stronger original remote-connection requirement remains a separate scope decision, not a claimed result of DNS preflight.
 
 Registered-source policy correction — suspension and DNSSEC requirements now apply to every request on the canonical HTTPS origin, including direct URLs, alternate profile aliases and encoded/different paths. Suspension is rechecked after DNS. Applicable rule IDs/revisions and DNSSEC requirements are bound under `attestdns-https-v2`. Regression tests first reproduced the bypasses, then verified rejection before proof/payment handling, canonical origin validation and stable rule binding.
+
+External DNS implementation — `dohResolver.ts` is now the default source resolver under `attestdns-https-v3`. It uses the fixed keyless Cloudflare filtering API, sends hostname-only A/AAAA queries, enforces bounded/checked responses and CNAME TTLs, cancels real pending requests and supplies authenticated-data status for registered DNSSEC rules. Thirteen new tests pass, including API rejection before quote/proof work. `npm run check:sources` also passes through the actual default policy on three real public test names, with zero Primus/payment calls. [DNS details and live evidence](DNS.md). This completes the external-screening component, not the original remote-connection enforcement requirement.
 
 ## 4. Headless public proof
 

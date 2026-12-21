@@ -1,18 +1,19 @@
 import { createHash } from "node:crypto";
-import { Resolver } from "node:dns/promises";
 import { isIP } from "node:net";
 import { domainToASCII } from "node:url";
 import ipaddr from "ipaddr.js";
 import type { z } from "zod";
 import { requestedClaims, type Claim, type VerifyRequest } from "../shared/contracts.js";
+import { createSourceDnsResolver, SourceDnsError } from "./dohResolver.js";
 
-export const sourcePolicyVersion = "attestdns-https-v2";
+export const sourcePolicyVersion = "attestdns-https-v3";
 
 const messages = {
   source_invalid_url: "Use an unambiguous HTTPS URL on port 443 without credentials or a fragment.",
   source_forbidden_destination: "This source resolves to a destination the service cannot access.",
   source_credentials_in_url: "Use a registered source connector for credentials.",
   source_dns_failed: "The source domain could not be resolved safely. Try again later.",
+  source_domain_blocked: "The source is blocked by the configured DNS safety policy.",
   source_dnssec_failed: "The source requires a valid DNSSEC response from a validating resolver.",
   source_profile_required: "This request requires an approved read-only source profile.",
   source_template_unavailable: "This source template is unavailable.",
@@ -47,31 +48,8 @@ export interface DnsAnswer {
 }
 export type ResolveSource = (hostname: string, signal: AbortSignal) => Promise<DnsAnswer>;
 
-/** Node's resolver supplies addresses and TTLs, but does not expose authenticated DNSSEC status. */
-export const resolveSource: ResolveSource = async (hostname, signal) => {
-  const resolver = new Resolver({ timeout: 1_000, tries: 2 });
-  const cancel = () => resolver.cancel();
-  signal.addEventListener("abort", cancel, { once: true });
-  try {
-    signal.throwIfAborted();
-    const answers = await Promise.allSettled([
-      resolver.resolve4(hostname, { ttl: true }),
-      resolver.resolve6(hostname, { ttl: true }),
-    ]);
-    const addresses: DnsAnswer["addresses"][number][] = [];
-    for (const [index, result] of answers.entries()) {
-      if (result.status === "rejected") {
-        const code = (result.reason as { code?: string })?.code;
-        if (code !== "ENODATA" && code !== "ENOTFOUND") throw new SourcePolicyError("source_dns_failed", 502);
-        continue;
-      }
-      addresses.push(...result.value.map(answer => ({ ...answer, family: (index === 0 ? 4 : 6) as 4 | 6 })));
-    }
-    return { addresses, dnssec: "unavailable" };
-  } finally {
-    signal.removeEventListener("abort", cancel);
-  }
-};
+/** Fixed, keyless, filtering DoH provider. It receives a hostname and never source credentials or a URL path. */
+export const resolveSource: ResolveSource = createSourceDnsResolver();
 
 export function isPublicDestination(address: string): boolean {
   if (!isIP(address) || address.includes("%")) return false;
@@ -272,6 +250,11 @@ export class SourcePolicy {
     } catch (error) {
       signal.throwIfAborted();
       if (error instanceof SourcePolicyError) throw error;
+      if (error instanceof SourceDnsError) {
+        if (error.code === "blocked") throw new SourcePolicyError("source_domain_blocked");
+        if (error.code === "timeout") throw new SourcePolicyError("source_timeout", 504);
+        if (error.code === "cancelled") throw new SourcePolicyError("source_cancelled", 499);
+      }
       throw new SourcePolicyError("source_dns_failed", 502);
     }
     signal.throwIfAborted();

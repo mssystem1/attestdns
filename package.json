@@ -19,7 +19,8 @@
     "qualify:primus": "npm run build && node scripts/qualify-primus.mjs",
     "test": "tsx --test src/**/*.test.ts",
     "start": "node dist/server/index.js",
-    "export": "node scripts/export-repository.mjs"
+    "export": "node scripts/export-repository.mjs",
+    "check:sources": "tsx src/server/checkSources.ts"
   },
   "dependencies": {
     "@primuslabs/zktls-core-sdk": "0.3.9",

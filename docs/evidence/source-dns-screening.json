@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "recordedAtUtc": "2026-12-21T07:48:00Z",
+  "command": "npm run check:sources",
+  "check": "source_preflight_only",
+  "provider": "https://security.cloudflare-dns.com/dns-query",
+  "checks": [
+    { "hostname": "cloudflare.com", "expected": "accepted", "actual": "accepted", "passed": true, "dnssec": "secure", "addressFamilies": [4, 6] },
+    { "hostname": "malware.testcategory.com", "expected": "source_domain_blocked", "actual": "source_domain_blocked", "passed": true },
+    { "hostname": "dnssec-failed.org", "expected": "source_dns_failed", "actual": "source_dns_failed", "passed": true }
+  ],
+  "primusAttestations": 0,
+  "buyerPaymentsSubmitted": 0,
+  "remoteDestinationPinningTested": false
+}
