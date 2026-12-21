@@ -71,9 +71,11 @@ Deliver scoped connector grants and credential references. Check owner/source/te
 
 ## 8. Base x402
 
-Status — pending.
+Status — configuration and read-only provider checks implemented; quote/payment execution and funded acceptance remain pending. This foundation does not mark milestone 8 complete or bypass milestone 3.
 
 Native USDC, off-chain EIP-712 authorization and facilitator-funded settlement. Implement product fee/recipient/rail settings, CDP credentials, permitted facilitator URL, Base RPC/fallback and startup readiness validation. Probe the configured chain and facilitator support before advertising a payment option. Bind quote resource, recipient, asset, network and atomic amount. A funded acceptance wallet with zero Base ETH must complete one purchase without a buyer `eth_sendTransaction` call. [CONFIGURATION.md](CONFIGURATION.md) maps the existing PULSE environment names to their implementation milestones.
+
+Evidence — `paymentConfig.ts` validates explicit product settings and confines CDP credentials to its production endpoint. `paymentReadiness.ts` reuses the unchanged PULSE CDP JWT helper and performs bounded, cancellable read-only provider checks. Six configuration tests and nine local HTTP tests cover exact prices, separate product settings, key formats, wrong chains/assets, RPC fallback, v1/other-network facilitator responses, missing signers, authentication errors, redirect credential isolation, response limits, timeout and cancellation. The real `npm run check:payments` passed for Base native USDC and authenticated CDP v2 `exact` support, with product payment configuration disabled and zero buyer payments. No `/verify`, `/settle` or buyer transaction was submitted. Durable settlement and the funded zero-ETH E2E purchase are still required.
 
 ## 9. Durable execution and payment recovery
 

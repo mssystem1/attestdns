@@ -42,7 +42,7 @@ The qualification command also requires the actual Primus HTTP stream to pass `H
 
 Core SDK 0.3.9 uses empty `parseType` strings in these signed artifacts. Reveal values appear in `data`. Successful equality and threshold assertions are carried in signed `attConditions`, with `data` equal to `{}`. The product's policy validator checks that exact representation. It does not invent boolean data fields or edit the signed artifact. Receipt exports require exact selectors, context, lifetime, signed request metadata, condition operators/values and disclosure keys.
 
-[Configuration ownership](docs/CONFIGURATION.md) maps PULSE's actual facilitator, RPC, payment and persistence variables to milestones 8, 9, 13 and 19–22. Those payment variables are not yet loaded by the standalone product. [Contract requirements](docs/CONTRACTS.md) distinguishes existing Primus verification from optional consumer-specific sponsored publication.
+[Configuration ownership](docs/CONFIGURATION.md) maps PULSE's actual facilitator, RPC, payment and persistence variables to milestones 8, 9, 13 and 19–22. The standalone product now loads explicit Base payment candidate settings and shared CDP provider credentials. `npm run check:payments` checks Base/native USDC and authenticated facilitator support without submitting a buyer payment or enabling a paid rail. It passed against the real provider; quote execution, settlement and the funded zero-ETH E2E test remain pending. Other payment adapters and persistence retain their milestone gates. [Contract requirements](docs/CONTRACTS.md) distinguishes existing Primus verification from optional consumer-specific sponsored publication.
 
 ## Separate repository export
 

@@ -1,8 +1,16 @@
-import { copyFile, lstat, mkdir, readdir, realpath } from "node:fs/promises";
+import { copyFile, lstat, mkdir, readdir, readFile, realpath } from "node:fs/promises";
+import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const source = fileURLToPath(new URL("../", import.meta.url));
+const pulseCdpSource = fileURLToPath(new URL("../../../packages/payments/src/cdpAuth.ts", import.meta.url));
+if (existsSync(pulseCdpSource)) {
+  const prefix = "// Reused unchanged from PULSE: packages/payments/src/cdpAuth.ts.\n";
+  const canonical = (await readFile(pulseCdpSource, "utf8")).replace(/\r\n/g, "\n");
+  const reused = (await readFile(path.join(source, "src/server/pulseCdpAuth.ts"), "utf8")).replace(/\r\n/g, "\n");
+  if (reused !== prefix + canonical) throw new Error("Refresh the unchanged PULSE CDP authentication helper before exporting");
+}
 const destinationArg = process.argv.indexOf("--destination");
 if (destinationArg < 0 || !process.argv[destinationArg + 1]) {
   throw new Error("Provide --destination pointing to the separate AttestDNS Git checkout");

@@ -1,0 +1,79 @@
+import assert from "node:assert/strict";
+import { generateKeyPairSync } from "node:crypto";
+import { test } from "node:test";
+import { readConfiguration } from "./config.js";
+import { basePaymentIdentity, PaymentConfigurationError, readBasePaymentConfiguration, readBaseProviderConfiguration } from "./paymentConfig.js";
+
+const key = generateKeyPairSync("ed25519").privateKey.export({ format: "jwk" });
+const testCdpSecret = Buffer.concat([Buffer.from(key.d!, "base64url"), Buffer.from(key.x!, "base64url")]).toString("base64");
+const environment = {
+  ATTESTDNS_ENABLED_NETWORKS: "base", ATTESTDNS_PAY_TO_ADDRESS: "0x" + "1".repeat(40), ATTESTDNS_PRICE_ATOMIC: "10000",
+  CDP_API_KEY_ID: "fixture-key-id", CDP_API_KEY_SECRET: testCdpSecret,
+};
+const field = (expected: string) => (error: unknown) => error instanceof PaymentConfigurationError && error.field === expected;
+
+test("shared PULSE settings never implicitly enable product fees or choose the product payee", () => {
+  assert.equal(readBasePaymentConfiguration({}), undefined);
+  const shared = { CDP_API_KEY_ID: "unused", CDP_API_KEY_SECRET: "not-a-key", ENABLED_NETWORKS: "base", PAY_TO_ADDRESS: environment.ATTESTDNS_PAY_TO_ADDRESS };
+  assert.equal(readBasePaymentConfiguration(shared), undefined);
+  assert.throws(() => readBasePaymentConfiguration({ ...environment, ATTESTDNS_PAY_TO_ADDRESS: undefined, ...shared }), field("ATTESTDNS_PAY_TO_ADDRESS"));
+});
+
+test("explicit Base configuration preserves exact atomic prices and matches PULSE native USDC metadata", () => {
+  const config = readBasePaymentConfiguration(environment)!;
+  assert.equal(config.chainId, 8453);
+  assert.equal(config.asset.address, basePaymentIdentity.asset.address);
+  assert.equal(config.asset.decimals, 6);
+  assert.equal(config.amount, "10000");
+  assert.equal(config.maxTimeoutSeconds, 300);
+  assert.equal(Object.isFrozen(config), true);
+  assert.equal(Object.isFrozen(config.cdp), true);
+  assert.equal(Object.isFrozen(config.rpcUrls), true);
+  assert.equal(readBasePaymentConfiguration({ ...environment, ATTESTDNS_PRICE_ATOMIC: "9007199254740993" })!.amount, "9007199254740993");
+  assert.equal(readConfiguration(environment).basePayment!.amount, "10000");
+});
+
+test("unqualified networks, missing or zero recipients, invalid atomic prices and lifetimes fail with field names", () => {
+  for (const input of ["arbitrum", "base,xlayer", "eip155:8453"]) assert.throws(() => readBasePaymentConfiguration({ ...environment, ATTESTDNS_ENABLED_NETWORKS: input }), field("ATTESTDNS_ENABLED_NETWORKS"));
+  for (const input of ["", "0x" + "0".repeat(40), "invalid-recipient"]) assert.throws(() => readBasePaymentConfiguration({ ...environment, ATTESTDNS_PAY_TO_ADDRESS: input }), field("ATTESTDNS_PAY_TO_ADDRESS"));
+  for (const input of ["", "0", "-1", "0.01", "1e4", "010000", "1".repeat(31)]) assert.throws(() => readBasePaymentConfiguration({ ...environment, ATTESTDNS_PRICE_ATOMIC: input }), field("ATTESTDNS_PRICE_ATOMIC"));
+  for (const input of ["0", "29", "901", "NaN", "300.1", "1e2"]) assert.throws(() => readBasePaymentConfiguration({ ...environment, ATTESTDNS_PAYMENT_TIMEOUT_SECONDS: input }), field("ATTESTDNS_PAYMENT_TIMEOUT_SECONDS"));
+});
+
+test("CDP credentials are confined to the production facilitator endpoint", () => {
+  for (const input of [
+    "http://api.cdp.coinbase.com/platform/v2/x402", "https://api.cdp.coinbase.com.evil.example/platform/v2/x402",
+    "https://private-value@api.cdp.coinbase.com/platform/v2/x402", "https://api.cdp.coinbase.com/platform/v2/other",
+    "https://api.cdp.coinbase.com/platform/v2/x402?secret=private-value", "https://api.cdp.coinbase.com/platform/v2/x402#private-value",
+  ]) assert.throws(() => readBasePaymentConfiguration({ ...environment, CDP_FACILITATOR_URL: input }), error => {
+    assert.ok(field("CDP_FACILITATOR_URL")(error));
+    assert.equal((error as Error).message.includes("private-value"), false);
+    return true;
+  });
+  assert.equal(readBasePaymentConfiguration({ ...environment, CDP_FACILITATOR_URL: "https://api.cdp.coinbase.com/platform/v2/x402/" })!.facilitatorUrl,
+    "https://api.cdp.coinbase.com/platform/v2/x402");
+});
+
+test("both existing PULSE CDP key formats are accepted and malformed material remains out of errors", () => {
+  assert.equal(readBaseProviderConfiguration(environment).cdp.keyFormat, "EdDSA");
+  const pem = generateKeyPairSync("ec", { namedCurve: "prime256v1", privateKeyEncoding: { type: "pkcs8", format: "pem" }, publicKeyEncoding: { type: "spki", format: "pem" } }).privateKey;
+  assert.equal(readBaseProviderConfiguration({ ...environment, CDP_API_KEY_SECRET: pem.replace(/\n/g, "\\n") }).cdp.keyFormat, "ES256");
+  for (const input of ["", "private-secret", Buffer.alloc(63).toString("base64"), "-----BEGIN PRIVATE KEY-----\nprivate-secret\n-----END PRIVATE KEY-----"]) {
+    assert.throws(() => readBaseProviderConfiguration({ ...environment, CDP_API_KEY_SECRET: input }), error => {
+      assert.ok(field("CDP_API_KEY_SECRET")(error));
+      assert.equal((error as Error).message.includes("private-secret"), false);
+      return true;
+    });
+  }
+});
+
+test("Base payment RPCs reuse the verifier configuration and exclude unrelated verifier chains", () => {
+  const config = readBaseProviderConfiguration({ ...environment, ATTESTDNS_VERIFIER_NETWORKS: "arbitrum", BASE_RPC_URL: "https://rpc.example/base-key", BASE_RPC_FALLBACK_URL: "" });
+  assert.deepEqual(config.rpcUrls, ["https://rpc.example/base-key"]);
+  assert.throws(() => readBaseProviderConfiguration({ ...environment, BASE_RPC_URL: "http://private-value.example" }), error => {
+    assert.match((error as Error).message, /BASE_RPC_URL/);
+    assert.equal((error as Error).message.includes("private-value"), false);
+    return true;
+  });
+  assert.throws(() => readBaseProviderConfiguration({ ...environment, BASE_RPC_URL: "", BASE_RPC_FALLBACK_URL: "" }), field("BASE_RPC_URL"));
+});

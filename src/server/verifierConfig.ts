@@ -30,6 +30,21 @@ const deployments = {
   },
 } as const;
 
+/** Same bounded HTTPS RPC configuration is used for verifier reads and payment-asset readiness. */
+export function readVerifierRpcUrls(network: VerifierNetworkKey, environment: VerifierEnvironment): readonly string[] {
+  const deployment = deployments[network];
+  const urls = [
+    { name: deployment.rpcKey, value: environment[deployment.rpcKey] ?? deployment.rpc },
+    { name: deployment.fallbackKey, value: environment[deployment.fallbackKey] ?? deployment.fallback },
+  ].filter(item => item.value !== "");
+  for (const item of urls) {
+    if (!z.string().url().safeParse(item.value).success || new URL(item.value).protocol !== "https:") {
+      throw new Error(item.name + " must be an HTTPS RPC URL.");
+    }
+  }
+  return Object.freeze([...new Set(urls.map(item => item.value))]);
+}
+
 /** Configured deployments are candidates. Successful live proof verification is a separate capability gate. */
 export function readVerifierConfiguration(environment: VerifierEnvironment): readonly VerifierConfiguration[] {
   const keys = [...new Set((environment.ATTESTDNS_VERIFIER_NETWORKS ?? "base").split(",").map(key => key.trim()).filter(Boolean))];
@@ -43,16 +58,7 @@ export function readVerifierConfiguration(environment: VerifierEnvironment): rea
     if (!/^0x[0-9a-fA-F]{40}$/.test(address) || /^0x0{40}$/i.test(address)) {
       throw new Error(deployment.addressKey + " must be a nonzero verifier contract address.");
     }
-    const urls = [
-      { name: deployment.rpcKey, value: environment[deployment.rpcKey] ?? deployment.rpc },
-      { name: deployment.fallbackKey, value: environment[deployment.fallbackKey] ?? deployment.fallback },
-    ].filter(item => item.value !== "");
-    for (const item of urls) {
-      if (!z.string().url().safeParse(item.value).success || new URL(item.value).protocol !== "https:") {
-        throw new Error(item.name + " must be an HTTPS RPC URL.");
-      }
-    }
     return Object.freeze({ network, chainId: deployment.chainId, caip2: "eip155:" + deployment.chainId,
-      address: address as Address, rpcUrls: Object.freeze([...new Set(urls.map(item => item.value))]) });
+      address: address as Address, rpcUrls: readVerifierRpcUrls(network, environment) });
   }));
 }
