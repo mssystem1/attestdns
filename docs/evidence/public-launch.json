@@ -1,0 +1,40 @@
+{
+  "checkedAt": "2026-12-21T21:50:47.351Z",
+  "pulseDeployment": "dpl_649QYbJLXNdBkcja1RK5KZdg5oGw",
+  "productDeployment": "dpl_HoY4oTdp6safND5LreLyqRESDTJU",
+  "landing": {
+    "descriptionAfterThesisStamp": true,
+    "statsAfterThesisStamp": true,
+    "productLink": "https://www.ai-pulse.tech/attestdns/",
+    "thesisLinks": [
+      {
+        "text": "Open ThesisStamp ↗",
+        "href": "https://www.ai-pulse.tech/thesisstamp"
+      }
+    ]
+  },
+  "productOpened": true,
+  "stats": {
+    "attestations": 3,
+    "wallets": 1,
+    "sources": 1,
+    "network": "eip155:8453",
+    "updatedAt": "2026-12-21T21:50:47.223Z"
+  },
+  "publicRoutes": {
+    "withoutTrailingSlash": {
+      "status": 200,
+      "attestdnsHTML": true
+    },
+    "withTrailingSlash": {
+      "status": 200,
+      "attestdnsHTML": true
+    },
+    "deepLink": {
+      "status": 200,
+      "attestdnsHTML": true
+    }
+  },
+  "thesisStampRendered": true,
+  "browserAcceptance": "browser-base-x402.json"
+}

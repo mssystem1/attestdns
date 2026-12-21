@@ -13,6 +13,7 @@
     { "source": "/attestdns/api/:path*", "destination": "/api/index?__attestdnsRoute=:path*" },
     { "source": "/attestdns/assets/:asset*", "destination": "/assets/:asset*" },
     { "source": "/attestdns", "destination": "/index.html" },
+    { "source": "/attestdns/", "destination": "/index.html" },
     { "source": "/attestdns/:path*", "destination": "/index.html" },
     { "source": "/", "destination": "/index.html" }
   ]

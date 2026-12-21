@@ -1,0 +1,107 @@
+{
+  "runtime": "Vercel",
+  "deployment": "dpl_HoY4oTdp6safND5LreLyqRESDTJU",
+  "commit": "3e9b8f10c3b8a36532ed092c3539326fb5035bf0",
+  "receipt": {
+    "apiVersion": "1.0.0",
+    "product": "AttestDNS by PULSE x402",
+    "id": "att_b530568f34300b4fbebfb00551388243",
+    "request": {
+      "targetUrl": "https://raw.githack.com/mssystem1/attestdns/main/fixtures/public-source.json",
+      "method": "GET",
+      "inputs": {},
+      "claims": [
+        {
+          "name": "status",
+          "path": "$.status",
+          "operation": "equals",
+          "value": "READY"
+        }
+      ],
+      "recipient": "0xDa64eefe238283717d8Ef0e2B8876b3a7643142f"
+    },
+    "requestHash": "05eaa736ea6d5d9464743cd9da9c0be0f0fd5bca63916e68212b1c6b9e0f6afc",
+    "proof": {
+      "recipient": "0xda64eefe238283717d8ef0e2b8876b3a7643142f",
+      "request": {
+        "url": "https://raw.githack.com/mssystem1/attestdns/main/fixtures/public-source.json",
+        "header": "",
+        "method": "GET",
+        "body": ""
+      },
+      "reponseResolve": [
+        {
+          "keyName": "status",
+          "parseType": "",
+          "parsePath": "$.status"
+        }
+      ],
+      "data": "{}",
+      "attConditions": "[{\"op\":\"STREQ\",\"field\":\"$.status\",\"value\":\"READY\",\"reveal_id\":\"status\"}]",
+      "timestamp": 1797888648860,
+      "additionParams": "{\"attestdnsJob\":\"att_b530568f34300b4fbebfb00551388243\",\"algorithmType\":\"proxytls\",\"sourcePolicyVersion\":\"attestdns-https-v3\",\"requestHash\":\"05eaa736ea6d5d9464743cd9da9c0be0f0fd5bca63916e68212b1c6b9e0f6afc\"}",
+      "attestors": [
+        {
+          "attestorAddr": "0x5ed3176045f68617b0958a61ac1868875c98c14d",
+          "url": "https://primuslabs.xyz"
+        }
+      ],
+      "signatures": [
+        "0xcb06c8589705bb78ad65747a3526e3214c7ae8154350c4ff43e3f482a9c00b5679357938c53913ff43e063e4e36fbbf8186f9ca1bd88328502583aca20b974671c"
+      ]
+    },
+    "claims": [
+      {
+        "name": "status",
+        "operation": "equals",
+        "assertion": "satisfied"
+      }
+    ],
+    "verification": {
+      "network": "eip155:8453",
+      "verifier": "0xCE7cefB3B5A7eB44B59F60327A53c9Ce53B0afdE",
+      "blockNumber": "73491373",
+      "valid": true
+    },
+    "observations": {
+      "source": {
+        "policyVersion": "attestdns-https-v3",
+        "requestHash": "05eaa736ea6d5d9464743cd9da9c0be0f0fd5bca63916e68212b1c6b9e0f6afc",
+        "dnssec": "secure",
+        "validatedAt": 1797888638473,
+        "destinationExpiresAt": 1797888668473,
+        "addressFamilies": [
+          4,
+          6
+        ]
+      },
+      "response": {
+        "status": 200,
+        "contentType": "application/json",
+        "wireBytes": 1387,
+        "bodyBytes": 159
+      }
+    },
+    "payment": {
+      "success": true,
+      "network": "eip155:8453",
+      "payer": "0xda64eefe238283717d8ef0e2b8876b3a7643142f",
+      "transaction": "0x3855fe92945e97291df03959f6eeeb4bd609248ca822a03c2b355deda19abe73",
+      "amount": "10000",
+      "blockNumber": "73491376"
+    },
+    "createdAt": "2026-12-21T21:30:35.561Z",
+    "completedAt": "2026-12-21T21:30:50.873Z",
+    "paymentResponseHeader": "eyJzdWNjZXNzIjp0cnVlLCJuZXR3b3JrIjoiZWlwMTU1Ojg0NTMiLCJwYXllciI6IjB4ZGE2NGVlZmUyMzgyODM3MTdkOGVmMGUyYjg4NzZiM2E3NjQzMTQyZiIsInRyYW5zYWN0aW9uIjoiMHgzODU1ZmU5Mjk0NWU5NzI5MWRmMDM5NTlmNmVlZWI0YmQ2MDkyNDhjYTgyMmEwM2MyYjM1NWRlZGExOWFiZTczIiwiYW1vdW50IjoiMTAwMDAiLCJibG9ja051bWJlciI6IjczNDkxMzc2In0="
+  },
+  "walletEvidence": {
+    "buyerTransactions": 0,
+    "buyerETHWasZero": false,
+    "usdcDelta": "10000",
+    "buyerETHUnchanged": true
+  },
+  "privateWalletHistory": true,
+  "sdkSignatureValid": true,
+  "feeUSDC": "0.01",
+  "completedAt": "2026-12-21T21:31:00.883Z"
+}

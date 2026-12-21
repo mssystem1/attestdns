@@ -101,7 +101,7 @@ Evidence: walletSession.ts consumes challenges atomically and creates domain-bou
 
 ## 11. API integration tests
 
-Status — Implemented: 142 API/unit tests pass; the existing credential-free CI includes API tests and both builds.
+Status — Implemented: 144 API/unit tests pass; the existing credential-free CI includes API tests and both builds.
 
 Exercise schemas, payment headers, altered quotes, incorrect payee/asset/network, expiration, malformed proof, source failure, concurrency, cancellation, CORS, history authorization and redacted errors. Run API tests in CI.
 
@@ -115,11 +115,13 @@ Evidence: src/ui/main.tsx, useAttestDNS.ts and api.ts implement source/claim inp
 
 ## 13. PULSE Wallet & funding integration
 
-Status — Existing PULSE wallet, Base switching and funding drawer integrated. Browser connection/readiness fixtures pass; live funding swap qualification remains.
+Status — Base wallet and funding integrated and live-qualified; other networks remain owner-deferred.
 
 Reuse PULSE's real connection, switching and funding drawer. Preserve one active provider. Refresh balances and quotes on account/RPC change. Use quoted-fee readiness and confirmed funding before returning to the claim. The initial qualification covers Base; the owner deferred other network presentations to milestones 19-22.
 
 Evidence: src/pulse contains the actual PULSE wallet, network, SwapPanel and AppKit dependency closure. Product quote amount drives funding readiness. Account/network changes invalidate quotes and balances; swaps keep their explicit wallet transaction.
+
+Live public browser acceptance confirmed the actual PULSE quote, one 0.00001 ETH Base swap and 0.014686 native USDC received at block 73495381. The same browser returned to the claim, reviewed its fee and completed a separate 0.01 USDC attestation payment. Original evidence: docs/evidence/browser-base-x402.json.
 
 ## 14. Real progress and recovery UI
 
@@ -139,19 +141,23 @@ Evidence: original proof inspection and JSON download, payer-owned history, sour
 
 ## 16. Browser end-to-end tests
 
-Status — Public Base browser fixture passes for purchase, declined signing, export, reload and wallet isolation. Authenticated-source cases await milestone 6.
+Status — Public Base browser fixtures and real public-route funding/purchase/recovery checks pass. Authenticated-source cases await milestone 6.
 
 Cover public URL, authenticated template, wallet connection, low-balance funding, account/network changes, rejected prompts, source cancellation, reload, receipt export, history and duplicate recovery. Label local fixtures and real wallet acceptance independently.
 
 Evidence: scripts/browser.e2e.mts uses installed Chrome, an ephemeral wallet and explicitly simulated proof/payment providers. The independent funded API evidence is real and is labelled separately.
 
+The live installed-Chrome run used a local Node test-wallet signer and actual deployed APIs, Primus, CDP settlement and existing Base verifier. It covered wallet connection, live funding, reviewed payment, receipt download, reload, signed history and mobile width, with separate snapshots proving no buyer transaction/ETH debit during x402.
+
 ## 17. Agent end-to-end tests
 
-Status — Real public Base agent purchase and fresh-process recovery pass; lost-settlement-response behavior is covered by API fixtures. Authenticated-agent cases await milestone 7.
+Status — Real public Base API and browser purchases pass on Vercel; authenticated-agent cases await milestone 7.
 
 The buyer CLI handles 402, reviewed origin/recipient/asset/network, spend limits, authorization, polling, independent verification and lost-response recovery. Test the public HTTP entry points and exactly one settlement.
 
 Evidence: scripts/qualify-base.mjs completed a real 0.01 USDC purchase, checked the original signature, confirmed zero buyer transactions/unchanged ETH and recovered the same receipt in a fresh process and wallet session. Public artifact: docs/evidence/base-x402-purchase.json.
+
+Hosted API job att_b530568f34300b4fbebfb00551388243 and public browser job att_8de5713763ea81b1fa8e27e3c1f61a06 completed with original SDK signatures, independent Base checks, confirmed payments and wallet-owned recovery. See docs/evidence/hosted-base-x402.json and docs/evidence/browser-base-x402.json.
 
 ## 18. On-chain verification and publication
 
@@ -191,6 +197,8 @@ Match listing to the marketplace's actual supported payment chain. Integrate doc
 
 ## 24. PULSE launch and complete documentation
 
-Status — Landing description and separate genuine activity block implemented locally. Vercel project/environment configured; hosted route and final launch checks remain in progress.
+Status — Base public launch deployed. Landing placement, slash/deep-link routing and live UI/funding/payment/recovery are checked; broader milestones retain their individual status.
 
 Mount `/attestdns/` under the approved product name. Add description immediately below ThesisStamp's description and genuine aggregate activity below ThesisStamp's stats. Verify deep links, assets, API proxy, payment headers, privacy and existing PULSE/ThesisStamp routes. Finish README system, dataflow, browser, agent, settlement and recovery diagrams with exact setup and reproducible test evidence.
+
+PULSE production preserves its previous source except the approved AttestDNS landing description, activity block and subpath proxy. Both /attestdns and /attestdns/ return the product. Live browser acceptance passed through the canonical public route; API/unit CI passes 144 tests and both builds. Product docs retain system, dataflow, browser, agent, settlement and recovery diagrams.
