@@ -1,0 +1,42 @@
+{
+  "recordedAt": "2026-12-21T22:29:07.290Z",
+  "documentedBaseApi": "https://platform-backend-base.prod.termix.live/api/v1/config/contracts",
+  "initial": {
+    "checkedAt": "2026-12-21T22:20:33.394Z",
+    "baseApi": "https://platform-backend-base.prod.termix.live/api/v1/config/contracts",
+    "api": {
+      "error": "TypeError",
+      "causeCode": "UND_ERR_CONNECT_TIMEOUT"
+    },
+    "dns": {
+      "error": "TypeError",
+      "causeCode": "SELF_SIGNED_CERT_IN_CHAIN"
+    }
+  },
+  "systemCaRetry": {
+    "checkedAt": "2026-12-21T22:23:12.676Z",
+    "certificateVerification": "Node system CA store enabled",
+    "api": {
+      "error": "TimeoutError"
+    },
+    "dns": {
+      "httpStatus": 200,
+      "status": 2
+    }
+  },
+  "googleDns": {
+    "query": "https://dns.google/resolve?name=platform-backend-base.prod.termix.live&type=A",
+    "httpStatus": 200,
+    "status": 2,
+    "comment": "Name servers refused query (lame delegation?) [205.251.199.193, 205.251.197.241, 205.251.192.233, 205.251.195.16]."
+  },
+  "publicDirectory": {
+    "url": "https://www.agent.family/x402",
+    "defaultNetwork": "BNB Smart Chain",
+    "defaultChainId": 56,
+    "baseNetworkSelectorQualified": false
+  },
+  "listingQualified": false,
+  "escrowDeliveryQualified": false,
+  "transactions": 0
+}

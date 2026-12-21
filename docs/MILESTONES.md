@@ -193,9 +193,11 @@ Gateway USDC funding, signature, Gateway acceptance, eventual batch evidence and
 
 ## 23. TermiX qualification
 
-Status — pending.
+Status — Documented APIs and network boundaries reviewed; live Base API access, listing and escrow delivery remain unqualified.
 
 Match listing to the marketplace's actual supported payment chain. Integrate documented contract configuration and permitted receipt delivery for ERC-8183 work. Test evaluator access without disclosing source credentials. Record marketplace and direct x402 acceptance independently.
+
+The documented Base backend could not be reached. Two public validating DNS resolvers returned SERVFAIL for its hostname. No provider identity was configured, and no marketplace account, listing or transaction was created. The default public x402 directory labels chain 56; Base directory support remains unverified. [API research, access evidence and remaining acceptance](TERMIX.md).
 
 ## 24. PULSE launch and complete documentation
 
