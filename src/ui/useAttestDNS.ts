@@ -117,10 +117,22 @@ export function useAttestDNS() {
       if (live.payment < Number(usdc(review.terms.amount))) { setDrawer(true); throw new Error("Fund the reviewed native-USDC fee before signing."); }
       const paidFetch = await createWalletPaidFetch(wallet.address, "base", { approvedAmounts: { "/attestdns/api/verify": review.terms.amount }, expectedPayTo: review.terms.payTo });
       try { sessionStorage.setItem(recoveryKey(wallet.address), JSON.stringify({ id: review.jobId, token: review.recoveryToken })); } catch { /* Wallet history remains available. */ }
-      const response = await paidFetch(apiBase + "/verify", { method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": review.idempotencyKey,
-        "ATTESTDNS-QUOTE": review.quoteId, ...accessHeaders(review.recoveryToken) }, body: JSON.stringify(review.request) });
-      const data = await response.json(); if (!response.ok) throw new Error(data.error?.message ?? "Payment was not accepted. Resume the original job.");
-      if (generation === epoch.current) { setRecovery(review.recoveryToken); setJob(data.job); setReview(null); }
+      try {
+        const response = await paidFetch(apiBase + "/verify", { method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": review.idempotencyKey,
+          "ATTESTDNS-QUOTE": review.quoteId, ...accessHeaders(review.recoveryToken) }, body: JSON.stringify(review.request) });
+        const data = await response.json(); if (!response.ok) throw new Error(data.error?.message ?? "Payment was not accepted. Resume the original job.");
+        if (generation === epoch.current) { setRecovery(review.recoveryToken); setJob(data.job); setReview(null); }
+      } catch (error) {
+        if (generation !== epoch.current) return;
+        // A lost response can follow successful authorization. Look up the original
+        // job with its existing capability; never request another payment signature.
+        try {
+          const { data } = await jsonRequest("/jobs/" + review.jobId, { headers: accessHeaders(review.recoveryToken), signal: AbortSignal.timeout(5000) });
+          if (generation !== epoch.current) return;
+          if (data.job?.id === review.jobId) { setRecovery(review.recoveryToken); setJob(data.job); setReview(null); return; }
+        } catch { /* Preserve the original error and the saved reload recovery reference. */ }
+        throw error;
+      }
     }, "Approve the USDC payment in your wallet");
   }
   async function openHistory(cursor?: string) {

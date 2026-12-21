@@ -125,7 +125,7 @@ Live public browser acceptance confirmed the actual PULSE quote, one 0.00001 ETH
 
 ## 14. Real progress and recovery UI
 
-Status — Implemented for actual journal stages, signature rejection, cancellation and same-job reload/resume.
+Status — Implemented for actual journal stages, signature rejection, cancellation, automatic lost-response job recovery and same-job reload/resume.
 
 Display backend stages for authorization, source access, proof verification, settlement and completion. Add elapsed time, source-login continuation, signature rejection, cancellation, long-running status and reload recovery.
 
@@ -148,6 +148,8 @@ Cover public URL, authenticated template, wallet connection, low-balance funding
 Evidence: scripts/browser.e2e.mts uses installed Chrome, an ephemeral wallet and explicitly simulated proof/payment providers. The independent funded API evidence is real and is labelled separately.
 
 The live installed-Chrome run used a local Node test-wallet signer and actual deployed APIs, Primus, CDP settlement and existing Base verifier. It covered wallet connection, live funding, reviewed payment, receipt download, reload, signed history and mobile width, with separate snapshots proving no buyer transaction/ETH debit during x402.
+
+Additional coverage: scripts/browser.e2e.mts now starts its own built-UI preview and passes five scenarios, including zero-ETH wallet readiness, cancellation/reload, chain-change review invalidation, confirmed funding balance and recovery after the paid HTTP response is dropped. The last case reproduced the missing UI recovery before the fix, then passed with one signature/proof/settlement. The existing credential-free CI runs this browser suite after the web build. [Test details](BROWSER_E2E.md).
 
 ## 17. Agent end-to-end tests
 

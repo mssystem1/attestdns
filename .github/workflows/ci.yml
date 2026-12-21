@@ -20,3 +20,5 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npm run build:web
+      - name: Browser E2E fixtures without credentials or live payments
+        run: npm run test:browser

@@ -155,6 +155,6 @@ For each private source, check the original signed request metadata and disclose
 
 ## Browser and deployment checks
 
-`npm run dev:web` runs the claim builder at `http://127.0.0.1:5182/attestdns/`. `npm run build:vercel` builds the server and separate web output. `npm run test:browser` uses installed Chrome with an ephemeral wallet and simulated proof/payment providers; it checks declined signing, a complete UI purchase, original JSON export, reload recovery, private history and account isolation. The real funded API purchase is recorded separately in the evidence above.
+`npm run dev:web` runs the claim builder at `http://127.0.0.1:5182/attestdns/`. `npm run build:vercel` builds the server and separate web output. `npm run test:browser` starts a local preview of the built UI and runs five installed-Chrome scenarios with ephemeral wallets and simulated providers: zero-ETH payment/signature rejection, export/history/account isolation, cancellation, network changes, funding readiness and lost-response recovery. [Coverage and recovery diagram](docs/BROWSER_E2E.md). The real funded API purchase is recorded separately in the evidence above.
 
 Vercel hosts the product UI/API and keeps Primus, CDP, RPC and KV credentials in its environment. The browser reuses the deployed PULSE funding API and public wallet picker settings. The SDK uses WASM/ProxyTLS; installation ignores native build scripts. The existing CI performs credential-free checks only.

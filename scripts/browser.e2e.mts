@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { after, before, test, type TestContext } from "node:test";
 import { existsSync, readFileSync, mkdirSync } from "node:fs";
 import { once } from "node:events";
-import { chromium } from "playwright-core";
+import { fileURLToPath } from "node:url";
+import { chromium, type Page } from "playwright-core";
+import { preview, type PreviewServer } from "vite";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { hexToString } from "viem";
 import { createApp } from "../src/server/app.js";
@@ -10,92 +12,196 @@ import { createAttestationService } from "../src/server/attestationService.js";
 import { createMemoryJournal } from "../src/server/journalStore.js";
 import { createWalletSessions } from "../src/server/walletSession.js";
 import { SourcePolicy } from "../src/server/sourcePolicy.js";
+import { ProofExecutionError } from "../src/server/publicProofProtocol.js";
 import { fixturePaymentConfiguration } from "../src/testing/basePaymentFixture.js";
 import { apiVersion, productName } from "../src/shared/contracts.js";
 import type { PublicProofEngine } from "../src/server/publicProofEngine.js";
 
 const chrome = [process.env.ATTESTDNS_TEST_CHROME, "C:/Program Files/Google/Chrome/Application/chrome.exe", "/usr/bin/google-chrome", "/usr/bin/chromium"].find(value => value && existsSync(value));
-const webOrigin = process.env.ATTESTDNS_TEST_WEB_ORIGIN ?? "http://127.0.0.1:5182";
+let webOrigin = process.env.ATTESTDNS_TEST_WEB_ORIGIN;
+let web: PreviewServer | undefined;
+before(async () => {
+  if (webOrigin) return;
+  assert.ok(existsSync(new URL("../web-dist/index.html", import.meta.url)), "Run npm run build:web before browser tests");
+  web = await preview({ root: fileURLToPath(new URL("../", import.meta.url)), preview: { host: "127.0.0.1", port: 0 } });
+  const address = web.httpServer.address(); assert.ok(address && typeof address !== "string");
+  webOrigin = "http://127.0.0.1:" + address.port;
+});
+after(async () => { if (web) { web.httpServer.closeAllConnections(); await new Promise<void>(resolve => web!.httpServer.close(() => resolve())); } });
 
-test("browser fixture: Base purchase, receipt export, reload, private history and wallet isolation", async context => {
+async function fixture(context: TestContext, options: { holdProof?: boolean; losePaidResponse?: boolean; payment?: bigint } = {}) {
   assert.ok(chrome, "Install Chrome or set ATTESTDNS_TEST_CHROME. No automatic browser download is performed.");
   const account = privateKeyToAccount(generatePrivateKey()); const store = createMemoryJournal();
+  const state = { connected: false, decline: false, chain: "0x2105", payment: options.payment ?? 1_000_000n,
+    native: options.payment === 0n ? 1_000_000_000_000_000n : 0n, losePaidResponse: options.losePaidResponse ?? false,
+    proofs: 0, settlements: 0, fundingTransactions: 0, lostResponses: 0 };
+  const methods: string[] = []; let releaseProof = () => {};
   const sourcePolicy = new SourcePolicy({ resolve: async () => ({ addresses: [{ address: "8.8.8.8", family: 4, ttl: 30 }], dnssec: "insecure" }) });
-  let proofs = 0; let settlements = 0; const methods: string[] = []; let connected = false; let decline = false;
   const engine: PublicProofEngine = { execute: async (request, execution) => {
-    proofs++; await execution.onStage?.("verifying", new AbortController().signal);
-    // Deliberately simulated proof provider: the separate funded acceptance verifies real Primus evidence.
+    state.proofs++;
+    if (options.holdProof) await new Promise<void>((resolve, reject) => {
+      const abort = () => reject(new ProofExecutionError("proof_cancelled"));
+      releaseProof = () => { execution.signal?.removeEventListener("abort", abort); resolve(); };
+      execution.signal?.addEventListener("abort", abort, { once: true });
+      if (execution.signal?.aborted) abort();
+    });
+    await execution.onStage?.("verifying", new AbortController().signal);
+    // Simulated providers only. Separate funded evidence verifies real Primus/CDP/Base execution.
     const evidence = JSON.parse(readFileSync(new URL("../docs/evidence/primus-public-service.json", import.meta.url), "utf8"));
     return { ...evidence, proof: { ...evidence.proof, recipient: request.recipient, data: "{}" }, claims: [{ name: "status", operation: "equals", assertion: "satisfied" }] };
   } };
   const service = createAttestationService({ store, sourcePolicy, engine, payment: fixturePaymentConfiguration,
     verifyPayment: async () => ({ isValid: true, payer: account.address }),
-    settlement: { settle: async () => { settlements++; return { transaction: "0x" + "a".repeat(64) as `0x${string}` }; },
-      reconcile: async () => settlements ? { success: true, network: "eip155:8453", payer: account.address.toLowerCase(), amount: "10000", transaction: "0x" + "a".repeat(64) as `0x${string}`, blockNumber: "1234" } : null } });
+    settlement: { settle: async () => { state.settlements++; return { transaction: "0x" + "a".repeat(64) as `0x${string}` }; },
+      reconcile: async () => state.settlements ? { success: true, network: "eip155:8453", payer: account.address.toLowerCase(), amount: "10000", transaction: "0x" + "a".repeat(64) as `0x${string}`, blockNumber: "1234" } : null } });
   const app = createApp({ service, sessions: createWalletSessions(store, "https://ai-pulse.tech"), catalog: { apiVersion, product: productName,
     templates: [], paymentNetworks: ["eip155:8453"], verifierNetworks: ["eip155:8453"], operations: ["reveal", "equals", "gte"], dynamicUrlsAvailable: true } });
-  const server = app.listen(0, "127.0.0.1"); await once(server, "listening"); const address = server.address(); if (!address || typeof address === "string") throw new Error();
+  const server = app.listen(0, "127.0.0.1"); await once(server, "listening"); const address = server.address(); assert.ok(address && typeof address !== "string");
   const apiOrigin = "http://127.0.0.1:" + address.port;
   const browser = await chromium.launch({ executablePath: chrome, headless: true, args: process.platform === "linux" ? ["--no-sandbox"] : [] });
-  context.after(async () => { await browser.close(); server.closeAllConnections(); server.close(); });
+  context.after(async () => { releaseProof(); await browser.close(); server.closeAllConnections(); server.close(); });
   const page = await browser.newPage({ viewport: { width: 1365, height: 900 }, reducedMotion: "reduce" });
-  await page.exposeFunction("fixtureWalletRequest", async (input: { method: string; params?: unknown[] }) => {
+  page.setDefaultTimeout(15000);
+  await page.exposeFunction("fixtureWalletRequest", async (input: { method: string; params?: any[] }) => {
     methods.push(input.method);
-    if (input.method === "eth_accounts") return connected ? [account.address] : [];
-    if (input.method === "eth_requestAccounts") { connected = true; return [account.address]; }
-    if (input.method === "eth_chainId") return "0x2105";
-    if (["wallet_switchEthereumChain", "wallet_addEthereumChain", "wallet_revokePermissions"].includes(input.method)) return null;
+    if (input.method === "eth_accounts") return state.connected ? [account.address] : [];
+    if (input.method === "eth_requestAccounts") { state.connected = true; return [account.address]; }
+    if (input.method === "eth_chainId") return state.chain;
+    if (input.method === "wallet_switchEthereumChain") { state.chain = input.params![0].chainId; return null; }
+    if (["wallet_addEthereumChain", "wallet_revokePermissions"].includes(input.method)) return null;
+    if (input.method === "eth_getBalance") return "0x" + state.native.toString(16);
+    if (input.method === "eth_sendTransaction") { state.fundingTransactions++; return "0x" + "b".repeat(64); }
     if (input.method === "eth_signTypedData_v4") {
-      if (decline) throw new Error("Wallet signature declined");
-      const typed = JSON.parse(String(input.params?.[1])); return account.signTypedData(typed);
+      if (state.decline) throw new Error("Wallet signature declined");
+      return account.signTypedData(JSON.parse(String(input.params?.[1])));
     }
     if (input.method === "personal_sign") return account.signMessage({ message: hexToString(input.params?.[0] as `0x${string}`) });
     throw new Error("Unsupported fixture wallet method: " + input.method);
   });
+  // A string avoids TS transpilation helpers leaking into the isolated page.
   await page.addInitScript({ content: `
     const listeners = new Map();
-    const wallet = { isOkxWallet: true, request: input => window.fixtureWalletRequest(input),
-      on: (name, callback) => listeners.set(name, [...(listeners.get(name) || []), callback]),
+    let walletChain = '0x2105';
+    const emit = (name, value) => (listeners.get(name) || []).forEach(callback => callback(value));
+    const wallet = { isOkxWallet: true, request: async input => {
+      const result = await window.fixtureWalletRequest(input);
+      if (input.method === 'eth_chainId') walletChain = result;
+      if (input.method === 'wallet_switchEthereumChain' && walletChain !== input.params[0].chainId) {
+        walletChain = input.params[0].chainId; emit('chainChanged', walletChain);
+      }
+      return result;
+    }, on: (name, callback) => listeners.set(name, [...(listeners.get(name) || []), callback]),
       removeListener: (name, callback) => listeners.set(name, (listeners.get(name) || []).filter(item => item !== callback)) };
     window.okxwallet = { ethereum: wallet };
-    window.fixtureAccountChanged = value => (listeners.get('accountsChanged') || []).forEach(callback => callback([value]));
+    window.fixtureAccountChanged = value => emit('accountsChanged', [value]);
+    window.fixtureChainChanged = value => { walletChain = value; emit('chainChanged', value); };
   ` });
   await page.route("**/attestdns/api/**", async route => {
     const request = route.request(); const url = new URL(request.url());
     const response = await fetch(apiOrigin + url.pathname.replace("/attestdns/api", "") + url.search, {
       method: request.method(), headers: { ...request.headers(), host: new URL(apiOrigin).host }, body: request.postData() ?? undefined });
-    await route.fulfill({ status: response.status, headers: Object.fromEntries(response.headers), body: await response.text() });
+    const body = await response.text();
+    if (state.losePaidResponse && request.headers()["payment-signature"] && response.status === 202) {
+      state.losePaidResponse = false; state.lostResponses++; await route.abort("failed"); return;
+    }
+    await route.fulfill({ status: response.status, headers: Object.fromEntries(response.headers), body });
   });
+  const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "content-type", "Access-Control-Allow-Methods": "POST, OPTIONS" };
   await page.route(/https:\/\/(?:mainnet\.base\.org|base-rpc\.publicnode\.com)\/?$/, async route => {
-    const headers = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "content-type", "Access-Control-Allow-Methods": "POST, OPTIONS" };
-    if (route.request().method() === "OPTIONS") { await route.fulfill({ status: 204, headers }); return; }
+    if (route.request().method() === "OPTIONS") { await route.fulfill({ status: 204, headers: cors }); return; }
     const payload = route.request().postDataJSON(); const answer = (item: any) => ({ jsonrpc: "2.0", id: item.id,
-      result: item.method === "eth_chainId" ? "0x2105" : item.method === "eth_getBalance" ? "0x0" : "0x" + (1_000_000n).toString(16).padStart(64, "0") });
-    await route.fulfill({ headers, contentType: "application/json", body: JSON.stringify(Array.isArray(payload) ? payload.map(answer) : answer(payload)) });
+      result: item.method === "eth_chainId" ? "0x2105" : "0x" + (item.method === "eth_getBalance" ? state.native : state.payment).toString(16).padStart(64, "0") });
+    await route.fulfill({ headers: cors, contentType: "application/json", body: JSON.stringify(Array.isArray(payload) ? payload.map(answer) : answer(payload)) });
+  });
+  await page.route("**/v1/dex/cdp/native-usdc", async route => {
+    if (route.request().method() === "OPTIONS") { await route.fulfill({ status: 204, headers: cors }); return; }
+    const body = route.request().postDataJSON();
+    await route.fulfill({ headers: cors, contentType: "application/json", body: JSON.stringify({ network: "base", fromAmount: body.amount,
+      toAmount: "50000", minToAmount: "49000", toToken: fixturePaymentConfiguration.asset.address, liquidityAvailable: true,
+      transaction: { from: account.address, to: "0x" + "9".repeat(40), data: "0x", value: body.amount, gas: "21000", gasPrice: "1000000" } }) });
   });
   await page.goto(webOrigin + "/attestdns/");
-  await page.getByRole("button", { name: "Wallet & funding", exact: true }).click();
-  await page.getByRole("button", { name: /^OKX Wallet Recommended/ }).click();
-  await page.getByText("Ready to pay", { exact: true }).waitFor({ timeout: 12000 }).catch(async error => {
-    console.log(JSON.stringify({ fixtureWalletMethods: methods, visibleState: (await page.locator("body").innerText()).slice(-2200) })); throw error;
-  });
-  await page.getByRole("button", { name: "Close wallet panel", exact: true }).last().click();
-  await page.getByRole("button", { name: "Try the public example", exact: true }).click();
-  await page.getByRole("button", { name: "Review source & fee →", exact: true }).click();
-  await page.getByRole("button", { name: "Pay & verify →", exact: true }).waitFor();
-  decline = true; await page.getByRole("button", { name: "Pay & verify →", exact: true }).click();
-  await page.getByRole("alert").waitFor(); assert.equal(proofs, 0); assert.equal(settlements, 0);
-  decline = false; await page.getByRole("button", { name: "Pay & verify →", exact: true }).click();
-  await page.getByRole("heading", { name: "Attestation ready", exact: true }).waitFor({ timeout: 20_000 });
-  const downloadEvent = page.waitForEvent("download"); await page.getByRole("button", { name: "Download receipt JSON ↓" }).click(); const download = await downloadEvent;
-  const file = await download.path(); assert.ok(file); assert.equal(JSON.parse(readFileSync(file, "utf8")).payment.amount, "10000");
-  assert.equal(proofs, 1); assert.equal(settlements, 1); assert.equal(methods.includes("eth_sendTransaction"), false);
-  await page.reload(); await page.getByRole("heading", { name: "Attestation ready", exact: true }).waitFor({ timeout: 20_000 });
-  assert.equal(proofs, 1); assert.equal(settlements, 1);
+  async function connect() {
+    await page.getByRole("button", { name: "Wallet & funding", exact: true }).click();
+    await page.getByRole("button", { name: /^OKX Wallet Recommended/ }).click();
+    await page.getByText(state.payment >= 10000n ? "Ready to pay" : "Top up USDC", { exact: true }).waitFor();
+  }
+  const closeDrawer = () => page.getByRole("button", { name: "Close wallet panel", exact: true }).last().click();
+  async function review() {
+    await page.getByRole("button", { name: "Try the public example", exact: true }).click();
+    await page.getByRole("button", { name: "Review source & fee \u2192", exact: true }).click();
+    await page.getByRole("button", { name: state.payment >= 10000n ? "Pay & verify \u2192" : "Fund USDC to continue \u2192", exact: true }).waitFor();
+  }
+  return { page, state, methods, connect, closeDrawer, review, releaseProof: () => releaseProof() };
+}
+const pay = (page: Page) => page.getByRole("button", { name: "Pay & verify \u2192", exact: true }).click();
+const ready = (page: Page) => page.getByRole("heading", { name: "Attestation ready", exact: true }).waitFor({ timeout: 20000 });
+
+test("browser fixture: zero-ETH Base purchase, declined signing, export, reload, history and wallet isolation", async context => {
+  const { page, state, methods, connect, closeDrawer, review } = await fixture(context);
+  await connect(); await closeDrawer(); await review();
+  state.decline = true; await pay(page); await page.getByRole("alert").waitFor();
+  assert.equal(state.proofs, 0); assert.equal(state.settlements, 0);
+  state.decline = false; await pay(page); await ready(page);
+  const downloadEvent = page.waitForEvent("download"); await page.getByRole("button", { name: "Download receipt JSON \u2193" }).click();
+  const download = await downloadEvent; const file = await download.path(); assert.ok(file);
+  assert.equal(JSON.parse(readFileSync(file, "utf8")).payment.amount, "10000");
+  await page.reload(); await ready(page);
+  assert.equal(state.native, 0n); assert.equal(state.proofs, 1); assert.equal(state.settlements, 1); assert.equal(methods.includes("eth_sendTransaction"), false);
   await page.getByRole("button", { name: "History", exact: true }).click(); await page.getByRole("button", { name: "Open receipt", exact: true }).waitFor();
   await page.setViewportSize({ width: 360, height: 800 }); assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-  mkdirSync(new URL("../.pulse/qualification/", import.meta.url), { recursive: true }); await page.screenshot({ path: new URL("../.pulse/qualification/browser-fixture-mobile.png", import.meta.url).pathname.replace(/^\/(\w:)/, "$1"), fullPage: true });
+  mkdirSync(new URL("../.pulse/qualification/", import.meta.url), { recursive: true });
+  await page.screenshot({ path: fileURLToPath(new URL("../.pulse/qualification/browser-fixture-mobile.png", import.meta.url)), fullPage: true });
   await page.evaluate(() => (window as any).fixtureAccountChanged("0x" + "3".repeat(40)));
   await page.getByText("No attestations in this wallet's history yet.", { exact: true }).waitFor();
   assert.equal(await page.getByRole("heading", { name: "Attestation ready", exact: true }).count(), 0);
+});
+
+test("browser fixture: cancellation stops proof work before settlement and survives reload", async context => {
+  const { page, state, connect, closeDrawer, review } = await fixture(context, { holdProof: true });
+  await connect(); await closeDrawer(); await review(); await pay(page);
+  await page.getByRole("button", { name: "Cancel before settlement", exact: true }).click();
+  await page.getByRole("heading", { name: "Attestation cancelled", exact: true }).waitFor();
+  await page.reload(); await page.getByRole("heading", { name: "Attestation cancelled", exact: true }).waitFor();
+  assert.equal(state.proofs, 1); assert.equal(state.settlements, 0); assert.equal(state.fundingTransactions, 0);
+});
+
+test("browser fixture: chain changes invalidate review and preserve the draft for Base return", async context => {
+  const { page, state, methods, connect, closeDrawer, review } = await fixture(context);
+  await connect(); await closeDrawer(); await review();
+  state.chain = "0x1"; await page.evaluate(() => (window as any).fixtureChainChanged("0x1"));
+  const switchButton = page.getByRole("button", { name: "Switch to Base", exact: true }); await switchButton.waitFor();
+  assert.equal(await page.getByRole("button", { name: "Pay & verify \u2192", exact: true }).count(), 0);
+  assert.equal(await page.locator("#source").inputValue(), "https://raw.githack.com/mssystem1/attestdns/main/fixtures/public-source.json");
+  await switchButton.click(); await switchButton.waitFor({ state: "detached" });
+  await page.getByRole("button", { name: "Review source & fee \u2192", exact: true }).click();
+  await page.getByRole("button", { name: "Pay & verify \u2192", exact: true }).waitFor();
+  assert.equal(state.chain, "0x2105"); assert.equal(methods.includes("eth_signTypedData_v4"), false); assert.equal(state.settlements, 0);
+});
+
+test("browser fixture: funding keeps the reviewed source and waits for a confirmed balance", async context => {
+  const { page, state, connect, closeDrawer, review } = await fixture(context, { payment: 0n });
+  await connect(); await closeDrawer(); await review();
+  await page.getByRole("button", { name: "Fund USDC to continue \u2192", exact: true }).click();
+  await page.getByRole("textbox", { name: "ETH swap amount", exact: true }).fill("0.00001");
+  await page.getByRole("button", { name: "Get live native-USDC quote", exact: true }).click();
+  await page.getByRole("button", { name: "Review & swap in wallet", exact: true }).click();
+  await page.getByText("Transaction submitted", { exact: false }).waitFor();
+  assert.equal(state.fundingTransactions, 1); assert.equal(state.settlements, 0);
+  await page.getByText("Top up USDC", { exact: true }).waitFor();
+  state.payment = 50000n; await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await page.getByText("Ready to pay", { exact: true }).waitFor(); await closeDrawer();
+  assert.equal(await page.locator("#source").inputValue(), "https://raw.githack.com/mssystem1/attestdns/main/fixtures/public-source.json");
+  await pay(page); await ready(page); assert.equal(state.proofs, 1); assert.equal(state.settlements, 1);
+});
+
+test("browser fixture: a lost paid response recovers the original pending job without another signature", async context => {
+  const { page, state, methods, connect, closeDrawer, review, releaseProof } = await fixture(context, { holdProof: true, losePaidResponse: true });
+  await connect(); await closeDrawer(); await review(); await pay(page);
+  await page.getByRole("heading", { name: "Creating your Primus proof", exact: true }).waitFor();
+  await page.reload(); await page.getByRole("heading", { name: "Creating your Primus proof", exact: true }).waitFor();
+  await page.getByRole("button", { name: "Resume / refresh", exact: true }).click();
+  assert.equal(state.proofs, 1); assert.equal(state.settlements, 0); assert.equal(state.lostResponses, 1);
+  releaseProof(); await ready(page);
+  assert.equal(state.settlements, 1); assert.equal(methods.filter(method => method === "eth_signTypedData_v4").length, 1);
 });
