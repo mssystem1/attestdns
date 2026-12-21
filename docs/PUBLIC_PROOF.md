@@ -21,7 +21,7 @@ createPublicProofEngine(options: {
 
 The returned immutable value contains the original signed proof, checked claims, independent verification result, job/request binding, bounded response metadata, source-check observations and execution timestamps. It contains no raw response body, unrelated source fields or provider credentials. Payment orchestration persists this verified result before attempting settlement.
 
-This milestone's reusable service supports public GET reveal claims. Other claim operators and source flows retain their qualification milestones. The default HTTP application continues to advertise no live paid rail until payment and durable execution are integrated; there is no unauthenticated free-proof route.
+This milestone's reusable service supports public GET reveal, string equality and decimal-threshold claims. Authenticated source flows retain their qualification milestones. The default HTTP application continues to advertise no live paid rail until payment and durable execution are integrated; there is no unauthenticated free-proof route.
 
 ## Execution and checks
 
@@ -37,7 +37,9 @@ sequenceDiagram
     Service->>DNS: Validate canonical public destination
     Service->>Worker: Approved inputs and scoped Primus credentials via IPC
     Worker->>Primus: Initialize WASM/ProxyTLS
-    Worker->>DNS: Fresh validation immediately before attestation
+    Worker->>Service: Request fresh source approval after SDK initialization
+    Service->>DNS: Revalidate with the same server policy
+    Service-->>Worker: Approved immutable source inputs
     Worker->>Primus: Prepared request, selectors and job/hash context
     Primus-->>Worker: Actual HTTP stream and original proof
     Worker->>Worker: HTTP guard, schema and SDK signature

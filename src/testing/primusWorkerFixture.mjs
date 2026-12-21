@@ -6,6 +6,17 @@ process.once("message", () => {
   if (mode === "early_exit") process.exit(0);
   if (mode === "disconnect") { process.disconnect(); return; }
   process.send({ kind: "stage", stage: "initializing" });
+  if (mode === "approval") {
+    process.send({ kind: "source_request" });
+    process.once("message", approved => {
+      const source = approved.source;
+      process.send({ kind: "proof", proof: fixture.proof, response: fixture.response, sdkSignatureValid: true,
+        sourceValidation: { policyVersion: source.policyVersion, requestHash: source.requestHash, dnssec: source.dnssec,
+          validatedAt: source.validatedAt, destinationExpiresAt: source.destinationExpiresAt,
+          addressFamilies: [...new Set(source.addresses.map(address => address.family))].sort() } });
+    });
+    return;
+  }
   if (mode === "hang") return;
   if (mode === "malformed") process.send({ kind: "proof", proof: { private: "fixture-private-diagnostic" } });
   else if (mode === "huge") process.send({ kind: "failure", code: "x".repeat(140_000) });

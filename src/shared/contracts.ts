@@ -108,6 +108,10 @@ export const jobSchema = z.object({
   createdAt: z.string().datetime(),
   updatedAt: z.string().datetime(),
   retryable: z.boolean(),
+  paymentState: z.enum(["not_requested", "authorized", "settled", "unknown"]).optional(),
+  error: z.object({ code: z.string(), message: z.string(), retryable: z.boolean().optional() }).strict().optional(),
+  pollUrl: z.string().optional(),
+  receiptUrl: z.string().optional(),
 }).strict();
 
 export const apiErrorSchema = z.object({

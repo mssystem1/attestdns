@@ -4,9 +4,17 @@ import { apiVersion, productName, verifyRequestSchema, type Catalog } from "../s
 import { openApi } from "./openapi.js";
 import { SourcePolicy, SourcePolicyError } from "./sourcePolicy.js";
 import { RequestBudget } from "./requestBudget.js";
+import type { AttestationService } from "./attestationService.js";
+import { AttestationAccessError, AttestationConflictError } from "./attestationService.js";
+import { createPurchaseRoutes } from "./purchaseRoutes.js";
+import { BasePaymentError } from "./basePayment.js";
+import { JournalError } from "./journalStore.js";
+import { WalletSessionError, type createWalletSessions } from "./walletSession.js";
 
 export function createApp(options: {
   catalog?: Catalog; verify?: RequestHandler; sourcePolicy?: SourcePolicy; requestBudget?: RequestBudget;
+  service?: AttestationService; sessions?: ReturnType<typeof createWalletSessions>;
+  background?: (work: Promise<unknown>) => void; origin?: string;
 } = {}) {
   const app = express();
   const sourcePolicy = options.sourcePolicy ?? new SourcePolicy();
@@ -25,10 +33,11 @@ export function createApp(options: {
     verifierNetworks: [], operations: ["reveal", "equals", "gte"], dynamicUrlsAvailable: false,
   };
   app.get("/healthz", (_request, response) => {
-    response.json({ status: "ok", apiVersion, product: productName, ready: Boolean(options.verify) });
+    response.json({ status: "ok", apiVersion, product: productName, ready: Boolean(options.service || options.verify) });
   });
   app.get("/catalog", (_request, response) => response.json(catalog));
   app.get("/openapi.json", (_request, response) => response.json(openApi));
+  if (options.service && options.sessions) app.use(createPurchaseRoutes(options.service, options.sessions, options));
   app.post("/verify", (request, response, next) => {
     const parsed = verifyRequestSchema.safeParse(request.body);
     if (!parsed.success) {
@@ -67,6 +76,16 @@ export function createApp(options: {
   } }));
   const handleError: ErrorRequestHandler = (error: unknown, _request, response, _next) => {
     if (response.destroyed || response.headersSent) return;
+    if (error instanceof BasePaymentError || error instanceof AttestationAccessError || error instanceof AttestationConflictError ||
+      error instanceof JournalError || error instanceof WalletSessionError) {
+      const status = error instanceof AttestationAccessError ? error.status : error instanceof WalletSessionError ? 401 :
+        error instanceof JournalError ? 503 : error instanceof AttestationConflictError ? 409 : error.retryable ? 503 : 409;
+      response.status(status).json({ error: { code: error instanceof BasePaymentError ? error.code :
+        error instanceof WalletSessionError ? "wallet_session_invalid" : error instanceof JournalError ? "durable_store_unavailable" :
+        error instanceof AttestationAccessError ? "job_unavailable" : "job_conflict", message: error.message,
+        requestId: response.locals.requestId, retryable: error instanceof JournalError || error instanceof BasePaymentError && error.retryable,
+        paymentState: "not_requested" } }); return;
+    }
     if (error instanceof SourcePolicyError) {
       if (error.status === 429) response.setHeader("Retry-After", "5");
       response.status(error.status).json({ error: {

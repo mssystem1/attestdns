@@ -1,8 +1,8 @@
 import { z } from "zod";
-import { verifyRequestSchema } from "../shared/contracts.js";
+import { claimSchema, verifyRequestSchema, walletAddressSchema } from "../shared/contracts.js";
 import { attestationSchema } from "./primusVerifier.js";
 import { defaultHttpResponseLimits } from "./httpResponseGuard.js";
-import { isSourcePolicyErrorCode, sourcePolicyVersion, type PreparedSource } from "./sourcePolicy.js";
+import { isPublicDestination, isSourcePolicyErrorCode, sourcePolicyVersion, type PreparedSource } from "./sourcePolicy.js";
 
 export const proofExecutionErrors = {
   proof_request_invalid: ["Review the public source and requested claims.", 400, false],
@@ -13,6 +13,9 @@ export const proofExecutionErrors = {
   proof_timeout: ["The attestation deadline was exceeded.", 504, true],
   proof_provider_unavailable: ["The attestation provider is unavailable. Try again later.", 503, true],
   proof_claim_unsatisfied: ["The source did not satisfy the requested claim.", 422, false],
+  proof_field_missing: ["A requested field is absent from the source response.", 422, false],
+  proof_source_parse_failed: ["The source value could not be parsed for the requested claim.", 422, false],
+  proof_source_tls_failed: ["The source TLS connection could not be verified.", 502, false],
   proof_invalid: ["The attestation did not pass receipt policy checks.", 502, false],
   proof_signature_invalid: ["The original attestation signature could not be verified.", 502, false],
   proof_worker_failed: ["The attestation worker could not finish safely.", 502, true],
@@ -60,6 +63,23 @@ export const proofWorkerStartSchema = z.object({
   ecdsaCipher: z.boolean().default(false),
 }).strict();
 export type ProofWorkerStart = z.infer<typeof proofWorkerStartSchema>;
+export const proofSourceApprovalSchema = z.object({
+  kind: z.literal("source_approved"),
+  source: z.object({
+    policyVersion: z.literal(sourcePolicyVersion), requestHash: proofRequestHashSchema,
+    url: z.string().max(2048), hostname: z.string().max(253), method: z.enum(["GET", "POST"]),
+    headers: z.record(z.string().max(128), z.string().max(512)), body: z.string().max(16_384),
+    claims: z.array(claimSchema).min(1).max(16), recipient: walletAddressSchema,
+    verifierNetwork: z.string().max(64).optional(), templateId: z.string().max(128).optional(),
+    profileId: z.string().max(256).optional(), profileRevision: z.string().max(256).optional(),
+    sourceRules: z.array(z.object({ id: z.string().max(256), revision: z.string().max(256), requireDnssec: z.boolean() }).strict()).max(64),
+    credentialRef: z.string().max(256).optional(),
+    addresses: z.array(z.object({ address: z.string().max(128).refine(isPublicDestination),
+      family: z.union([z.literal(4), z.literal(6)]), ttl: z.number().finite().nonnegative() }).strict()).min(1).max(64),
+    dnssec: z.enum(["secure", "insecure", "unavailable"]), validatedAt: millis, destinationExpiresAt: millis,
+    redirectPolicy: z.literal("reject"),
+  }).strict(),
+}).strict();
 export const proofWorkerResultSchema = z.object({
   kind: z.literal("proof"), proof: attestationSchema, response: checkedResponseSchema,
   sourceValidation: sourceValidationSchema, sdkSignatureValid: z.literal(true),
@@ -67,6 +87,7 @@ export const proofWorkerResultSchema = z.object({
 export type ProofWorkerResult = z.infer<typeof proofWorkerResultSchema>;
 export const proofWorkerMessageSchema = z.discriminatedUnion("kind", [
   proofWorkerResultSchema,
+  z.object({ kind: z.literal("source_request") }).strict(),
   z.object({ kind: z.literal("stage"), stage: proofWorkerStageSchema }).strict(),
   z.object({ kind: z.literal("failure"),
     code: z.enum(Object.keys(proofExecutionErrors) as [ProofExecutionCode, ...ProofExecutionCode[]]),
@@ -80,8 +101,9 @@ export function publicProofContext(jobId: string, source: Pick<PreparedSource, "
   return Object.freeze({ attestdnsJob: jobId, requestHash: source.requestHash, sourcePolicyVersion: source.policyVersion });
 }
 
-/** Restriction for milestone 4. Additional claim/source modes qualify in their own milestones. */
-export function requirePublicReveal(request: z.infer<typeof verifyRequestSchema>): void {
-  if (request.method !== "GET" || request.templateId || request.sourceProfileId || request.credentialRef ||
-    request.claims?.some(claim => claim.operation !== "reveal")) throw new ProofExecutionError("proof_source_flow_required");
+/** Authenticated and registered source modes use their own qualified flows. */
+export function requireHeadlessPublicSource(request: z.infer<typeof verifyRequestSchema>): void {
+  if (request.method !== "GET" || request.templateId || request.sourceProfileId || request.credentialRef) {
+    throw new ProofExecutionError("proof_source_flow_required");
+  }
 }

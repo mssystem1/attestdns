@@ -22,8 +22,8 @@ if (destination === path.resolve(source) || destination.startsWith(path.resolve(
 if (!(await lstat(path.join(destination, ".git"))).isDirectory()) {
   throw new Error("The export destination must contain its own .git directory");
 }
-const roots = ["README.md", "package.json", "package-lock.json", ".gitignore", ".env.example", "tsconfig.server.json", "tsconfig.web.json", "src", "docs", "scripts", ".github", "fixtures/public-source.json"];
-const allowedExtensions = new Set([".md", ".json", ".ts", ".tsx", ".mjs", ".css", ".html", ".yml", ".yaml"]);
+const roots = ["README.md", "package.json", "package-lock.json", ".gitignore", ".env.example", "index.html", "vite.config.ts", "vercel.json", "api", "tsconfig.server.json", "tsconfig.web.json", "src", "docs", "scripts", ".github", "fixtures/public-source.json"];
+const allowedExtensions = new Set([".md", ".json", ".ts", ".tsx", ".mts", ".mjs", ".css", ".html", ".yml", ".yaml"]);
 
 async function copy(relative) {
   const from = path.join(source, relative);

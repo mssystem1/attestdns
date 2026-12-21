@@ -7,7 +7,7 @@ import { readVerifierConfiguration, verifierEnvironmentNames } from "./verifierC
 import { paymentEnvironmentNames, readBasePaymentConfiguration } from "./paymentConfig.js";
 
 const primusNames = ["PRIMUS_APP_ID_ATTESTDNS", "PRIMUS_APP_SECRET_ATTESTDNS"] as const;
-const productNames = [...primusNames, "ATTESTDNS_PORT", "ATTESTDNS_HOST", ...verifierEnvironmentNames, ...paymentEnvironmentNames] as const;
+const productNames = [...primusNames, "ATTESTDNS_PORT", "ATTESTDNS_HOST", "KV_REST_API_URL", "KV_REST_API_TOKEN", ...verifierEnvironmentNames, ...paymentEnvironmentNames] as const;
 export type ProductEnvironment = Partial<Record<typeof productNames[number], string>>;
 export interface PrimusCredentials { appId: string; appSecret: string }
 
@@ -49,5 +49,6 @@ export function readConfiguration(environment = loadProductEnvironment()) {
   const port = Number(environment.ATTESTDNS_PORT ?? 4200);
   if (!Number.isSafeInteger(port) || port < 1 || port > 65535) throw new Error("ATTESTDNS_PORT must be a valid TCP port.");
   return { port, host: environment.ATTESTDNS_HOST ?? "127.0.0.1", primus: readPrimusCredentials(environment),
-    verifiers: readVerifierConfiguration(environment), basePayment: readBasePaymentConfiguration(environment) };
+    verifiers: readVerifierConfiguration(environment), basePayment: readBasePaymentConfiguration(environment),
+    storage: environment.KV_REST_API_URL && environment.KV_REST_API_TOKEN ? { url: environment.KV_REST_API_URL, token: environment.KV_REST_API_TOKEN } : undefined };
 }

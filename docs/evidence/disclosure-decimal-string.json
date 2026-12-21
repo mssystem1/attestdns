@@ -1,0 +1,102 @@
+{
+  "scenario": "decimal-string",
+  "source": "https://raw.githack.com/mssystem1/attestdns/main/fixtures/public-source.json",
+  "request": {
+    "targetUrl": "https://raw.githack.com/mssystem1/attestdns/main/fixtures/public-source.json",
+    "method": "GET",
+    "inputs": {},
+    "claims": [
+      {
+        "name": "amount",
+        "path": "$.amount",
+        "operation": "gte",
+        "value": "4999.99"
+      },
+      {
+        "name": "status",
+        "path": "$.status",
+        "operation": "equals",
+        "value": "READY"
+      }
+    ],
+    "recipient": "0x1111111111111111111111111111111111111111"
+  },
+  "backend": "wasm",
+  "algorithmType": "proxytls",
+  "jobId": "att_000ec8f245a901637163dca89817e269",
+  "requestHash": "68503984f420f7452cf5fb4694df1faac4ee0ccb80a89a4e3c2fee16b74ea5b2",
+  "proof": {
+    "recipient": "0x1111111111111111111111111111111111111111",
+    "request": {
+      "url": "https://raw.githack.com/mssystem1/attestdns/main/fixtures/public-source.json",
+      "header": "",
+      "method": "GET",
+      "body": ""
+    },
+    "reponseResolve": [
+      {
+        "keyName": "amount",
+        "parseType": "",
+        "parsePath": "$.amount"
+      },
+      {
+        "keyName": "status",
+        "parseType": "",
+        "parsePath": "$.status"
+      }
+    ],
+    "data": "{}",
+    "attConditions": "[{\"op\":\">=\",\"field\":\"$.amount\",\"value\":\"4999.99\",\"reveal_id\":\"amount\"},{\"op\":\"STREQ\",\"field\":\"$.status\",\"value\":\"READY\",\"reveal_id\":\"status\"}]",
+    "timestamp": 1797869341868,
+    "additionParams": "{\"attestdnsJob\":\"att_000ec8f245a901637163dca89817e269\",\"algorithmType\":\"proxytls\",\"sourcePolicyVersion\":\"attestdns-https-v3\",\"requestHash\":\"68503984f420f7452cf5fb4694df1faac4ee0ccb80a89a4e3c2fee16b74ea5b2\"}",
+    "attestors": [
+      {
+        "attestorAddr": "0x5ed3176045f68617b0958a61ac1868875c98c14d",
+        "url": "https://primuslabs.xyz"
+      }
+    ],
+    "signatures": [
+      "0xcb93237c7499b475014a544ce9a9a56a23aa54314264933763fd9f6f4bfe01b6149f5df69a31caeff979fc1cc2730fcf7a480963d6022ab589a5c10ed983a2b01c"
+    ]
+  },
+  "claims": [
+    {
+      "name": "amount",
+      "operation": "gte",
+      "assertion": "satisfied"
+    },
+    {
+      "name": "status",
+      "operation": "equals",
+      "assertion": "satisfied"
+    }
+  ],
+  "verification": {
+    "network": "eip155:8453",
+    "verifier": "0xCE7cefB3B5A7eB44B59F60327A53c9Ce53B0afdE",
+    "blockNumber": "73394852",
+    "valid": true
+  },
+  "response": {
+    "status": 200,
+    "contentType": "application/json",
+    "wireBytes": 1378,
+    "bodyBytes": 159
+  },
+  "sourceValidation": {
+    "policyVersion": "attestdns-https-v3",
+    "requestHash": "68503984f420f7452cf5fb4694df1faac4ee0ccb80a89a4e3c2fee16b74ea5b2",
+    "dnssec": "secure",
+    "validatedAt": 1797869316855,
+    "destinationExpiresAt": 1797869346855,
+    "addressFamilies": [
+      4,
+      6
+    ]
+  },
+  "sdkSignatureValid": true,
+  "startedAt": 1797869309312,
+  "completedAt": 1797869346234,
+  "paymentSettlements": 0,
+  "buyerTransactions": 0
+}

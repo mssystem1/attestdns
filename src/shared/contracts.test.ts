@@ -34,4 +34,7 @@ test("arbitrary headers, cookies and selector expressions cannot enter the publi
   assert.equal(verifyRequestSchema.safeParse({ ...request, headers: { Authorization: "secret" } }).success, false);
   assert.equal(verifyRequestSchema.safeParse({ ...request, parsePath: "$..secret" }).success, false);
   assert.equal(verifyRequestSchema.safeParse({ ...request, parsePath: "$.items[?(@.secret)]" }).success, false);
+  assert.equal(verifyRequestSchema.safeParse({ ...request, parsePath: "/secret=(.*)/" }).success, false);
+  assert.equal(verifyRequestSchema.safeParse({ ...request, parsePath: undefined,
+    claims: [{ name: "value", path: "$.status", operation: "regex", value: ".*" }] }).success, false);
 });

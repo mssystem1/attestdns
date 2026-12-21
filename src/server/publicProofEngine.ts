@@ -4,8 +4,8 @@ import { checkAttestationPolicy, ProofPolicyError, verifySdkSignature } from "./
 import { verifyThroughPrimusContract, VerifierError, type PrimusAttestation } from "./primusVerifier.js";
 import { createPrimusWorkerProcess, type PrimusWorkerExecutor } from "./primusWorkerProcess.js";
 import { ProofExecutionError, proofJobIdSchema, proofRequestHashSchema, proofWorkerResultSchema,
-  publicProofContext, requirePublicReveal, type PublicProofStage } from "./publicProofProtocol.js";
-import { canonicalSourceUrl, SourcePolicy, SourcePolicyError } from "./sourcePolicy.js";
+  publicProofContext, requireHeadlessPublicSource, type PublicProofStage } from "./publicProofProtocol.js";
+import { canonicalSourceUrl, SourcePolicy, SourcePolicyError, type PreparedSource } from "./sourcePolicy.js";
 import type { VerifierConfiguration } from "./verifierConfig.js";
 
 export type IndependentProofVerification = Awaited<ReturnType<typeof verifyThroughPrimusContract>>;
@@ -99,7 +99,7 @@ export function createPublicProofEngine(options: {
         throw new ProofExecutionError("proof_request_invalid");
       }
       const request = immutable(parsed.data);
-      requirePublicReveal(request);
+      requireHeadlessPublicSource(request);
       const origin = canonicalSourceUrl(request.targetUrl!).origin;
       const verifier = verifiers.find(config => config.network === "base" && config.chainId === 8453 && config.caip2 === "eip155:8453" &&
         (!request.verifierNetwork || request.verifierNetwork === config.caip2));
@@ -121,14 +121,24 @@ export function createPublicProofEngine(options: {
         const source = await sourcePolicy.prepare(request, controller.signal, { verifiedOwner: owner });
         if (source.requestHash !== execution.expectedRequestHash) throw new ProofExecutionError("proof_request_changed");
         if (source.destinationExpiresAt <= now()) throw new SourcePolicyError("source_dns_failed", 502);
+        let approvedSource: PreparedSource | undefined;
         const result = proofWorkerResultSchema.safeParse(await worker({ kind: "start", credentials,
           jobId: execution.jobId, requestHash: source.requestHash, request,
           sdkTimeoutMs: 90_000, ecdsaCipher,
-        }, { signal: controller.signal, onStage: emit }));
+        }, { signal: controller.signal, onStage: emit, approveSource: async () => {
+          const fresh = await sourcePolicy.prepare(request, controller.signal, { verifiedOwner: owner });
+          if (fresh.requestHash !== execution.expectedRequestHash) throw new ProofExecutionError("proof_request_changed");
+          if (fresh.destinationExpiresAt <= now()) throw new SourcePolicyError("source_dns_failed", 502);
+          approvedSource = fresh;
+          return fresh;
+        } }));
         if (!result.success) throw new ProofExecutionError("proof_worker_protocol");
         controller.signal.throwIfAborted();
         const { proof, response, sourceValidation } = result.data;
-        if (sourceValidation.requestHash !== source.requestHash || sourceValidation.validatedAt < startedAt || sourceValidation.validatedAt > now()) {
+        if (!approvedSource) throw new ProofExecutionError("proof_worker_protocol");
+        if (sourceValidation.requestHash !== source.requestHash || sourceValidation.validatedAt !== approvedSource.validatedAt ||
+          sourceValidation.destinationExpiresAt !== approvedSource.destinationExpiresAt || sourceValidation.dnssec !== approvedSource.dnssec ||
+          sourceValidation.validatedAt < startedAt || sourceValidation.validatedAt > now()) {
           throw new ProofExecutionError("proof_request_changed");
         }
         await emit("verifying");

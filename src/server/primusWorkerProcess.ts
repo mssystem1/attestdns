@@ -1,11 +1,12 @@
 import { fork, type ChildProcess, type ForkOptions } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { isSourcePolicyErrorCode, SourcePolicyError } from "./sourcePolicy.js";
-import { ProofExecutionError, proofWorkerMessageSchema, proofWorkerStartSchema,
+import { isSourcePolicyErrorCode, SourcePolicyError, type PreparedSource } from "./sourcePolicy.js";
+import { ProofExecutionError, proofSourceApprovalSchema, proofWorkerMessageSchema, proofWorkerStartSchema,
   type ProofWorkerResult, type ProofWorkerStart, type PublicProofStage } from "./publicProofProtocol.js";
 
 export type PrimusWorkerExecutor = (input: ProofWorkerStart, options?: {
   signal?: AbortSignal; onStage?: (stage: PublicProofStage) => void | Promise<void>;
+  approveSource?: () => Promise<PreparedSource>;
 }) => Promise<ProofWorkerResult>;
 
 /** Child configuration is server-owned. There is no HTTP field for an executable, environment or worker path. */
@@ -44,6 +45,7 @@ export function createPrimusWorkerProcess(options: {
       let exited = false;
       let progress = Promise.resolve();
       let messages = 0;
+      let sourceRequested = false;
       let killTimer: ReturnType<typeof setTimeout> | undefined;
       const stages = new Set<string>();
       const timer = setTimeout(() => stop(new ProofExecutionError("proof_timeout")), deadlineMs);
@@ -88,7 +90,19 @@ export function createPrimusWorkerProcess(options: {
           const checked = proofWorkerMessageSchema.safeParse(message);
           if (!checked.success) throw new Error();
           const event = checked.data;
-          if (event.kind === "stage") {
+          if (event.kind === "source_request") {
+            if (sourceRequested || !execution.approveSource) throw new Error();
+            sourceRequested = true;
+            void progress.then(() => execution.approveSource!()).then(source => {
+              if (finished || stopping) return;
+              const approved = proofSourceApprovalSchema.safeParse({ kind: "source_approved", source });
+              if (!approved.success || Buffer.byteLength(JSON.stringify(approved.data), "utf8") > 131_072) {
+                stop(new ProofExecutionError("proof_worker_protocol")); return;
+              }
+              child.send(approved.data, error => { if (error) stop(new ProofExecutionError("proof_worker_failed")); });
+            }, error => stop(error instanceof SourcePolicyError || error instanceof ProofExecutionError
+              ? error : new ProofExecutionError("proof_worker_failed")));
+          } else if (event.kind === "stage") {
             if (!stages.has(event.stage)) {
               stages.add(event.stage);
               progress = progress.then(() => execution.onStage?.(event.stage));

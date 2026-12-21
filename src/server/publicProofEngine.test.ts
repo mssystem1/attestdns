@@ -27,10 +27,16 @@ function harness(options: { change?: (value: ProofWorkerResult) => void; failVer
   let verifications = 0;
   const sourcePolicy = new SourcePolicy({ resolve: async () => publicAnswer(), now: () => clock });
   const engine = createPublicProofEngine({ credentials, verifiers: [configuration], sourcePolicy, now: () => clock,
-    worker: async () => {
+    worker: async (_input, execution) => {
       workers++;
+      clock = evidence.sourceValidation.validatedAt;
+      const approved = await execution!.approveSource!();
       clock = options.expired ? evidence.proof.timestamp + 180_001 : evidence.completedAt;
-      const value = result(); options.change?.(value); return value;
+      const value = result();
+      value.sourceValidation = { policyVersion: approved.policyVersion, requestHash: approved.requestHash,
+        dnssec: approved.dnssec as "insecure", validatedAt: approved.validatedAt, destinationExpiresAt: approved.destinationExpiresAt,
+        addressFamilies: [...new Set(approved.addresses.map(address => address.family))].sort() };
+      options.change?.(value); return value;
     },
     verifyContract: async (_config, proof, signal) => {
       verifications++;

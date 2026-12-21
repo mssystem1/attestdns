@@ -1,0 +1,101 @@
+{
+  "scenario": "mixed",
+  "source": "https://jsonplaceholder.typicode.com/todos/1",
+  "request": {
+    "targetUrl": "https://jsonplaceholder.typicode.com/todos/1",
+    "method": "GET",
+    "inputs": {},
+    "claims": [
+      {
+        "name": "title",
+        "path": "$.title",
+        "operation": "reveal"
+      },
+      {
+        "name": "taskId",
+        "path": "$.id",
+        "operation": "gte",
+        "value": "1"
+      }
+    ],
+    "recipient": "0x1111111111111111111111111111111111111111"
+  },
+  "backend": "wasm",
+  "algorithmType": "proxytls",
+  "jobId": "att_e0e0b310981787a67e97da7b84c418da",
+  "requestHash": "04f09f8fb05595f47a6ef94d28fc701b843d2ecb5db5f404c851ac8fddb0d82c",
+  "proof": {
+    "recipient": "0x1111111111111111111111111111111111111111",
+    "request": {
+      "url": "https://jsonplaceholder.typicode.com/todos/1",
+      "header": "",
+      "method": "GET",
+      "body": ""
+    },
+    "reponseResolve": [
+      {
+        "keyName": "title",
+        "parseType": "",
+        "parsePath": "$.title"
+      },
+      {
+        "keyName": "taskId",
+        "parseType": "",
+        "parsePath": "$.id"
+      }
+    ],
+    "data": "{\"title\":\"delectus aut autem\"}",
+    "attConditions": "[{\"op\":\"REVEAL_STRING\",\"field\":\"$.title\",\"reveal_id\":\"title\"},{\"op\":\">=\",\"field\":\"$.id\",\"value\":\"1\",\"reveal_id\":\"taskId\"}]",
+    "timestamp": 1797862570184,
+    "additionParams": "{\"attestdnsJob\":\"att_e0e0b310981787a67e97da7b84c418da\",\"algorithmType\":\"proxytls\",\"sourcePolicyVersion\":\"attestdns-https-v3\",\"requestHash\":\"04f09f8fb05595f47a6ef94d28fc701b843d2ecb5db5f404c851ac8fddb0d82c\"}",
+    "attestors": [
+      {
+        "attestorAddr": "0x5ed3176045f68617b0958a61ac1868875c98c14d",
+        "url": "https://primuslabs.xyz"
+      }
+    ],
+    "signatures": [
+      "0x086055bfd117df85fafebff5f2202c48ee143cd9f9bdda6c054a842ac0a6f87773abb4de94903e0a770a7c19f00faf5424da7ce33a5a2d67dea8b9497875afa61c"
+    ]
+  },
+  "claims": [
+    {
+      "name": "title",
+      "operation": "reveal",
+      "value": "delectus aut autem"
+    },
+    {
+      "name": "taskId",
+      "operation": "gte",
+      "assertion": "satisfied"
+    }
+  ],
+  "verification": {
+    "network": "eip155:8453",
+    "verifier": "0xCE7cefB3B5A7eB44B59F60327A53c9Ce53B0afdE",
+    "blockNumber": "73360990",
+    "valid": true
+  },
+  "response": {
+    "status": 200,
+    "contentType": "application/json",
+    "wireBytes": 1028,
+    "bodyBytes": 83
+  },
+  "sourceValidation": {
+    "policyVersion": "attestdns-https-v3",
+    "requestHash": "04f09f8fb05595f47a6ef94d28fc701b843d2ecb5db5f404c851ac8fddb0d82c",
+    "dnssec": "insecure",
+    "validatedAt": 1797862548144,
+    "destinationExpiresAt": 1797862578144,
+    "addressFamilies": [
+      4,
+      6
+    ]
+  },
+  "sdkSignatureValid": true,
+  "startedAt": 1797862533733,
+  "completedAt": 1797862574050,
+  "paymentSettlements": 0,
+  "buyerTransactions": 0
+}

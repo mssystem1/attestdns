@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { verifyRequestSchema } from "../shared/contracts.js";
 import { createPrimusWorkerProcess } from "./primusWorkerProcess.js";
 import { ProofExecutionError, type ProofWorkerStart } from "./publicProofProtocol.js";
-import { SourcePolicyError } from "./sourcePolicy.js";
+import { SourcePolicy, SourcePolicyError } from "./sourcePolicy.js";
 
 const fixture = JSON.parse(readFileSync(new URL("../../docs/evidence/primus-source-policy.json", import.meta.url), "utf8"));
 const input: ProofWorkerStart = { kind: "start", jobId: "att_" + "a".repeat(32), requestHash: fixture.sourceValidation.requestHash,
@@ -93,4 +93,19 @@ test("asynchronous progress must finish, and a rejected or stalled update cannot
   await assert.rejects(stalled.run(input, { onStage: () => { progressStarted = true; return new Promise<void>(() => {}); } }), code("proof_timeout"));
   assert.equal(progressStarted, true);
   stalled.stopped();
+});
+
+test("initialized worker requests server-owned source approval, and a refusal stops it", async () => {
+  const policy = new SourcePolicy({ resolve: async () => ({
+    addresses: [{ address: "8.8.8.8", family: 4, ttl: 30 }], dnssec: "insecure",
+  }) });
+  let approvals = 0;
+  const worker = fixtureProcess("approval");
+  const result = await worker.run(input, { approveSource: async () => { approvals++; return policy.prepare(input.request); } });
+  worker.stopped();
+  assert.equal(approvals, 1);
+  assert.equal(result.sourceValidation.requestHash, (await policy.prepare(input.request)).requestHash);
+  const refused = fixtureProcess("approval");
+  await assert.rejects(refused.run(input, { approveSource: async () => { throw new SourcePolicyError("source_suspended", 503); } }), code("source_suspended"));
+  refused.stopped();
 });

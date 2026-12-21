@@ -184,7 +184,7 @@ export class HttpResponseGuard {
     }
   }
 
-  finish(): Readonly<CheckedHttpResponse> {
+  finish(validateSelected?: (value: unknown) => void): Readonly<CheckedHttpResponse> {
     if (this.failure) throw this.failure;
     if (this.result) return this.result;
     if (!this.mode || this.pending.length || (this.mode === "length" && this.remaining !== 0) ||
@@ -192,14 +192,15 @@ export class HttpResponseGuard {
     let text: string;
     try { text = new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(this.body, this.bodyBytes)); }
     catch { this.reject("source_json_invalid"); }
+    let parsed: unknown;
     try {
       checkJsonComplexity(text!, this.limits);
-      JSON.parse(text!);
+      parsed = JSON.parse(text!);
     } catch (error) {
       if (error instanceof SourcePolicyError) this.reject(error.code);
       this.reject("source_json_invalid");
     }
-    this.body = [];
+    try { validateSelected?.(parsed); } finally { this.body = []; }
     this.result = Object.freeze({ status: 200, contentType: this.contentType, wireBytes: this.wireBytes, bodyBytes: this.bodyBytes });
     return this.result;
   }

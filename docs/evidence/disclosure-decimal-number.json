@@ -1,0 +1,101 @@
+{
+  "scenario": "decimal-number",
+  "source": "https://api.restful-api.dev/objects/7",
+  "request": {
+    "targetUrl": "https://api.restful-api.dev/objects/7",
+    "method": "GET",
+    "inputs": {},
+    "claims": [
+      {
+        "name": "number",
+        "path": "$.data.price",
+        "operation": "reveal"
+      },
+      {
+        "name": "minimum",
+        "path": "$.data.price",
+        "operation": "gte",
+        "value": "1849.98"
+      }
+    ],
+    "recipient": "0x1111111111111111111111111111111111111111"
+  },
+  "backend": "wasm",
+  "algorithmType": "proxytls",
+  "jobId": "att_68409db5df79d558e799e3cf0fc650c4",
+  "requestHash": "c34fa67320b5905c8b1d1cbdf4ff611e0419770fff1f3cedcc4809ca2b02526a",
+  "proof": {
+    "recipient": "0x1111111111111111111111111111111111111111",
+    "request": {
+      "url": "https://api.restful-api.dev/objects/7",
+      "header": "",
+      "method": "GET",
+      "body": ""
+    },
+    "reponseResolve": [
+      {
+        "keyName": "number",
+        "parseType": "",
+        "parsePath": "$.data.price"
+      },
+      {
+        "keyName": "minimum",
+        "parseType": "",
+        "parsePath": "$.data.price"
+      }
+    ],
+    "data": "{\"number\":\"1849.99\"}",
+    "attConditions": "[{\"op\":\"REVEAL_STRING\",\"field\":\"$.data.price\",\"reveal_id\":\"number\"},{\"op\":\">=\",\"field\":\"$.data.price\",\"value\":\"1849.98\",\"reveal_id\":\"minimum\"}]",
+    "timestamp": 1797869386237,
+    "additionParams": "{\"attestdnsJob\":\"att_68409db5df79d558e799e3cf0fc650c4\",\"algorithmType\":\"proxytls\",\"sourcePolicyVersion\":\"attestdns-https-v3\",\"requestHash\":\"c34fa67320b5905c8b1d1cbdf4ff611e0419770fff1f3cedcc4809ca2b02526a\"}",
+    "attestors": [
+      {
+        "attestorAddr": "0x5ed3176045f68617b0958a61ac1868875c98c14d",
+        "url": "https://primuslabs.xyz"
+      }
+    ],
+    "signatures": [
+      "0xc58ea08aa15edc1e5e7977a6bd1ba98eac79c16ad5d8e026e010c86532318313055891b53a42c63ad74d119d63199c7a6b5ff67dc167ca1fa036103ebf22b2cb1c"
+    ]
+  },
+  "claims": [
+    {
+      "name": "number",
+      "operation": "reveal",
+      "value": "1849.99"
+    },
+    {
+      "name": "minimum",
+      "operation": "gte",
+      "assertion": "satisfied"
+    }
+  ],
+  "verification": {
+    "network": "eip155:8453",
+    "verifier": "0xCE7cefB3B5A7eB44B59F60327A53c9Ce53B0afdE",
+    "blockNumber": "73395069",
+    "valid": true
+  },
+  "response": {
+    "status": 200,
+    "contentType": "application/json",
+    "wireBytes": 1000,
+    "bodyBytes": 129
+  },
+  "sourceValidation": {
+    "policyVersion": "attestdns-https-v3",
+    "requestHash": "c34fa67320b5905c8b1d1cbdf4ff611e0419770fff1f3cedcc4809ca2b02526a",
+    "dnssec": "insecure",
+    "validatedAt": 1797869357785,
+    "destinationExpiresAt": 1797869387785,
+    "addressFamilies": [
+      4,
+      6
+    ]
+  },
+  "sdkSignatureValid": true,
+  "startedAt": 1797869349825,
+  "completedAt": 1797869389786,
+  "paymentSettlements": 0,
+  "buyerTransactions": 0
+}

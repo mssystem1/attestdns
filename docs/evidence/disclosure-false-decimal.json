@@ -1,0 +1,24 @@
+{
+  "scenario": "false-decimal",
+  "source": "https://raw.githack.com/mssystem1/attestdns/main/fixtures/public-source.json",
+  "request": {
+    "targetUrl": "https://raw.githack.com/mssystem1/attestdns/main/fixtures/public-source.json",
+    "method": "GET",
+    "inputs": {},
+    "claims": [
+      {
+        "name": "amount",
+        "path": "$.amount",
+        "operation": "gte",
+        "value": "5000.000001"
+      }
+    ],
+    "recipient": "0x1111111111111111111111111111111111111111"
+  },
+  "jobId": "att_09a7dcf8ee848f3736ecf21ac4266aee",
+  "status": "expected_rejection",
+  "code": "proof_claim_unsatisfied",
+  "attestationReturned": false,
+  "paymentSettlements": 0,
+  "buyerTransactions": 0
+}

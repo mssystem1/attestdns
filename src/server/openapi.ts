@@ -45,6 +45,7 @@ export const openApi = {
         { name: "Idempotency-Key", in: "header", required: true, schema: { type: "string", minLength: 16, maxLength: 128 } },
         { name: "PAYMENT-SIGNATURE", in: "header", required: false, schema: { type: "string" } },
         { name: "ATTESTDNS-QUOTE", in: "header", required: false, schema: { type: "string" }, description: "Quote identifier returned with the 402 challenge" },
+        { name: "PULSE-RECOVERY-TOKEN", in: "header", required: true, schema: { type: "string", pattern: "^[A-Za-z0-9_-]{43}$" }, description: "Buyer-generated 32-byte base64url job capability, retained across retries" },
       ],
       requestBody: { required: true, ...json({ $ref: "#/components/schemas/VerifyRequest" }) },
       responses: {
@@ -59,6 +60,19 @@ export const openApi = {
         "503": failure("Required capability unavailable"),
       },
     } },
+    "/jobs/{id}": {
+      get: { operationId: "jobStatus", summary: "Read a private durable job", security: [{ walletSession: [] }, { jobRecovery: [] }],
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string", pattern: "^att_[a-f0-9]{32}$" } }],
+        responses: { "200": { description: "Current job stage", ...json({ type: "object", properties: { job: { $ref: "#/components/schemas/Job" } } }) }, "404": failure("Job unavailable to this caller") } },
+      delete: { operationId: "cancelJob", summary: "Cancel an authorized job before settlement", security: [{ walletSession: [] }, { jobRecovery: [] }],
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+        responses: { "200": { description: "Cancelled or already terminal job" }, "409": failure("Settlement has begun; recover the same job") } },
+    },
+    "/jobs/{id}/resume": { post: { operationId: "resumeJob", summary: "Recover the same job and original authorization", security: [{ walletSession: [] }, { jobRecovery: [] }],
+      parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }], responses: { "202": { description: "Same durable job queued or already complete" }, "404": failure("Job unavailable to this caller") } } },
+    "/jobs/{id}/receipt": { get: { operationId: "jobReceipt", summary: "Download the original settled receipt", security: [{ walletSession: [] }, { jobRecovery: [] }],
+      parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }], responses: { "200": { description: "Original proof and confirmed payment", headers: { "PAYMENT-RESPONSE": { schema: { type: "string" } } } }, "202": { description: "Current pending job" }, "404": failure("Receipt unavailable to this caller") } } },
+    "/stats": { get: { operationId: "publicStats", summary: "Read aggregate completed purchases", responses: { "200": { description: "Genuine counts of completed attestations, paying wallets and source hosts" }, "503": failure("Aggregate store unavailable") } } },
     "/receipts/{id}": { get: {
       operationId: "receipt", summary: "Recover job or receipt owned by the authenticated wallet",
       parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
@@ -67,6 +81,7 @@ export const openApi = {
     } },
     "/verify/{id}/proof": { post: {
       operationId: "submitBrowserProof", summary: "Submit the original Primus result for a browser job",
+      "x-attestdns-availability": "planned; requires qualified authenticated-browser source integration",
       parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
       security: [{ walletSession: [] }, { jobRecovery: [] }],
       requestBody: { required: true, ...json({ $ref: "#/components/schemas/Attestation" }) },

@@ -1,0 +1,19 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "installCommand": "npm ci --ignore-scripts --legacy-peer-deps",
+  "buildCommand": "npm run build:vercel",
+  "outputDirectory": "web-dist",
+  "functions": { "api/index.mjs": { "maxDuration": 300, "includeFiles": "{dist/**,node_modules/@primuslabs/zktls-core-sdk/**}" } },
+  "headers": [
+    { "source": "/attestdns/assets/:asset*", "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }] },
+    { "source": "/attestdns/:path*", "headers": [{ "key": "X-Content-Type-Options", "value": "nosniff" }, { "key": "Referrer-Policy", "value": "no-referrer" }, { "key": "X-Frame-Options", "value": "DENY" }] }
+  ],
+  "rewrites": [
+    { "source": "/attestdns/api/:path*", "destination": "/api/index?__attestdnsRoute=:path*" },
+    { "source": "/attestdns/assets/:asset*", "destination": "/assets/:asset*" },
+    { "source": "/attestdns", "destination": "/index.html" },
+    { "source": "/attestdns/:path*", "destination": "/index.html" },
+    { "source": "/", "destination": "/index.html" }
+  ]
+}

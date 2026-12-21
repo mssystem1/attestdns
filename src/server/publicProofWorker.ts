@@ -1,10 +1,12 @@
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { PrimusCredentials } from "./config.js";
+import { requestedClaims } from "../shared/contracts.js";
 import { HttpResponseGuard, sdkResponseChunk } from "./httpResponseGuard.js";
 import { attestationSchema, type PrimusAttestation } from "./primusVerifier.js";
 import { canonicalSourceUrl, SourcePolicy, SourcePolicyError, type PreparedSource } from "./sourcePolicy.js";
-import { ProofExecutionError, proofWorkerStartSchema, publicProofContext, requirePublicReveal,
+import { validateSelectedClaimTypes } from "./selectedClaimTypes.js";
+import { ProofExecutionError, proofSourceApprovalSchema, proofWorkerStartSchema, publicProofContext, requireHeadlessPublicSource,
   type ProofWorkerResult, type ProofWorkerStart, type PublicProofStage } from "./publicProofProtocol.js";
 
 export interface PublicPrimusAdapter {
@@ -29,6 +31,10 @@ async function createPrimusAdapter(): Promise<PublicPrimusAdapter> {
       })), source.recipient);
       request.setAttMode({ algorithmType: "proxytls" });
       request.setAdditionParams(JSON.stringify(context));
+      const conditions = source.claims.filter(claim => claim.operation !== "reveal").map(claim => ({
+        field: claim.name, op: claim.operation === "equals" ? "STREQ" : ">=", value: claim.value!,
+      }));
+      if (conditions.length) request.setAttConditions([conditions]);
       if (options.ecdsaCipher) request.setSslCipher("ECDHE-ECDSA-AES128-GCM-SHA256");
       return sdk.startAttestation(request, {
         timeout: options.timeoutMs, offlineTimeout: Math.min(options.timeoutMs, 60_000),
@@ -45,13 +51,14 @@ async function createPrimusAdapter(): Promise<PublicPrimusAdapter> {
 /** Only the child entry uses real credentials. Dependencies here support controlled SDK/stream fixtures. */
 export async function executePublicProofWorker(input: ProofWorkerStart, options: {
   adapter?: () => Promise<PublicPrimusAdapter>; sourcePolicy?: SourcePolicy;
+  approveSource?: () => Promise<PreparedSource>;
   onStage?: (stage: PublicProofStage) => void; onFatal?: (error: SourcePolicyError) => void;
   now?: () => number; cleanupMs?: number;
 } = {}): Promise<ProofWorkerResult> {
   const payload = proofWorkerStartSchema.safeParse(input);
   if (!payload.success) throw new ProofExecutionError("proof_request_invalid");
   const start = payload.data;
-  requirePublicReveal(start.request);
+  requireHeadlessPublicSource(start.request);
   canonicalSourceUrl(start.request.targetUrl!);
   const now = options.now ?? Date.now;
   let sdk: PublicPrimusAdapter | undefined;
@@ -62,8 +69,11 @@ export async function executePublicProofWorker(input: ProofWorkerStart, options:
     sdk = await (options.adapter ?? createPrimusAdapter)();
     if (!await sdk.init(start.credentials)) throw new ProofExecutionError("proof_provider_unavailable");
     options.onStage?.("source_validation");
-    const source = await (options.sourcePolicy ?? new SourcePolicy()).prepare(start.request);
-    if (source.requestHash !== start.requestHash) throw new ProofExecutionError("proof_request_changed");
+    const source = options.approveSource ? await options.approveSource()
+      : await (options.sourcePolicy ?? new SourcePolicy()).prepare(start.request);
+    if (source.requestHash !== start.requestHash || source.url !== canonicalSourceUrl(start.request.targetUrl!).href ||
+      source.method !== "GET" || source.body !== "" || source.recipient.toLowerCase() !== start.request.recipient.toLowerCase() ||
+      JSON.stringify(source.claims) !== JSON.stringify(requestedClaims(start.request))) throw new ProofExecutionError("proof_request_changed");
     if (source.destinationExpiresAt <= now()) throw new SourcePolicyError("source_dns_failed", 502);
     options.onStage?.("proving");
     const issued = await sdk.attest(source, publicProofContext(start.jobId, source), {
@@ -78,7 +88,7 @@ export async function executePublicProofWorker(input: ProofWorkerStart, options:
       },
     });
     if (responseFailure) throw responseFailure;
-    const response = guard.finish();
+    const response = guard.finish(body => validateSelectedClaimTypes(body, source.claims));
     const parsed = attestationSchema.safeParse(issued);
     if (!parsed.success) throw new ProofExecutionError("proof_invalid");
     if (!sdk.verify(parsed.data)) throw new ProofExecutionError("proof_signature_invalid");
@@ -90,8 +100,17 @@ export async function executePublicProofWorker(input: ProofWorkerStart, options:
     };
   } catch (error) {
     if (error instanceof ProofExecutionError || error instanceof SourcePolicyError) throw error;
-    if (error && typeof error === "object" && "code" in error && error.code === "00104") {
-      throw new ProofExecutionError("proof_claim_unsatisfied");
+    try { guard.finish(body => validateSelectedClaimTypes(body, requestedClaims(start.request))); }
+    catch (validation) {
+      if (validation instanceof ProofExecutionError && ["proof_field_missing", "proof_source_parse_failed"].includes(validation.code)) throw validation;
+    }
+    if (error && typeof error === "object" && "code" in error) {
+      const codes = { "00002": "proof_timeout", "00004": "proof_cancelled", "00104": "proof_claim_unsatisfied",
+        "30003": "proof_source_parse_failed", "30004": "proof_source_parse_failed", "30005": "proof_source_parse_failed",
+        "30006": "proof_field_missing", "40002": "proof_source_tls_failed" } as const;
+      if (typeof error.code === "string" && Object.hasOwn(codes, error.code)) {
+        throw new ProofExecutionError(codes[error.code as keyof typeof codes]);
+      }
     }
     throw new ProofExecutionError("proof_provider_unavailable");
   } finally {
@@ -119,6 +138,14 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1
       : { kind: "failure", code: error instanceof ProofExecutionError ? error.code : "proof_worker_failed" }, 1);
     void executePublicProofWorker(parsed.data, {
       onStage: stage => process.send?.({ kind: "stage", stage }), onFatal: failure,
+      approveSource: () => new Promise((resolve, reject) => {
+        process.once("message", (message: unknown) => {
+          const approval = proofSourceApprovalSchema.safeParse(message);
+          if (!approval.success) reject(new ProofExecutionError("proof_worker_protocol"));
+          else resolve(approval.data.source);
+        });
+        process.send?.({ kind: "source_request" });
+      }),
     }).then(result => sendAndExit(result, 0), failure);
   });
 }

@@ -57,11 +57,11 @@ Evidence — `publicProofEngine.ts`, `publicProofWorker.ts` and `primusWorkerPro
 
 ## 5. Selective disclosure
 
-Status — reveal/equality/integer-threshold formats qualified on a public fixture. Full operator and source coverage remains in progress.
+Status — Implemented and live-qualified for public JSONPath reveal, equality and decimal-threshold claims.
 
-Deliver reveal, string equality and decimal threshold operators. Keep conditions within Primus attestation execution. Test absent fields, type mismatches, false predicates and numeric units. Enable regex only after attested-parser qualification for the pinned SDK.
+Reveal, string equality and decimal thresholds run inside the pinned Primus SDK. Real mixed claims, numeric-string predicates and JSON-number predicates passed SDK signature/policy and the existing Base verifier (blocks 73360990, 73394852 and 73395069). Predicate-only data is empty and unrelated source fields are absent. False decimals, missing fields and type mismatches produced stable live rejection codes with no attestation or payment.
 
-Observed SDK behavior — reveals use `data`; satisfied predicates use signed `attConditions` and disclose no values through `data`. A controlled false equality/threshold test returned `00104` without an attestation. Treat predicates as assertions. Do not manufacture per-field booleans from absent data. Remaining qualification includes decimals and numeric limits, missing/type-mismatched fields, units, mixed operators, supported private-source artifacts and any proposed regex support.
+Source fields must be present, scalar and type-compatible. Thresholds retain source units without local conversion; attest the provider unit/currency field when needed. Regex remains disabled because no attested regex parser is qualified for the pinned SDK. Authenticated sources are milestones 6 and 7. [Evidence](EVIDENCE.md#milestone-5-selective-disclosure).
 
 ## 6. Authenticated browser source
 
@@ -77,95 +77,109 @@ Deliver scoped connector grants and credential references. Check owner/source/te
 
 ## 8. Base x402
 
-Status — configuration, provider readiness, bound quotes and authorization verification implemented and locally checked. Settlement, durable recovery and funded acceptance remain pending; this does not mark milestone 8 complete.
+Status — Implemented and live-qualified with the approved funded Base test wallet; the distinct zero-ETH-balance live case is unexecuted.
 
-Native USDC, off-chain EIP-712 authorization and facilitator-funded settlement. Implement product fee/recipient/rail settings, CDP credentials, permitted facilitator URL, Base RPC/fallback and startup readiness validation. Probe the configured chain and facilitator support before advertising a payment option. Bind quote resource, recipient, asset, network and atomic amount. A funded acceptance wallet with zero Base ETH must complete one purchase without a buyer `eth_sendTransaction` call. [CONFIGURATION.md](CONFIGURATION.md) maps the existing PULSE environment names to their implementation milestones.
+Native Base USDC uses off-chain EIP-3009 authorization and facilitator-funded settlement. Explicit product fee, recipient, facilitator URL/credentials, RPC fallback and startup readiness are implemented. Quotes bind the reviewed source hash, resource, recipient, asset, network, atomic amount and expiry.
 
-Evidence — `paymentConfig.ts` validates explicit product settings and confines CDP credentials to its production endpoint. `paymentReadiness.ts` reuses the unchanged PULSE CDP JWT helper and performs bounded, cancellable read-only provider checks. Six configuration tests and nine local HTTP tests cover exact prices, separate product settings, key formats, wrong chains/assets, RPC fallback, v1/other-network facilitator responses, missing signers, authentication errors, redirect credential isolation, response limits, timeout and cancellation. The real `npm run check:payments` passed for Base native USDC and authenticated CDP v2 `exact` support, with product payment configuration disabled and zero buyer payments. No `/verify`, `/settle` or buyer transaction was submitted. Durable settlement and the funded zero-ETH E2E purchase are still required.
-
-Authorization foundation — `basePayment.ts` binds canonical resource, source request hash, recipient, idempotency key and exact payment terms. `cdpAuthorizationVerifier.ts` implements verification-only provider calls with unchanged PULSE CDP authentication, bounds, cancellation and redacted errors. Ten payment and six provider HTTP tests pass. Configuration tests cover canonical origins and exact USDC conversion. PULSE's installed x402 2.20.0 client interoperates with the product's 2.34.0 adapter without provider calls or spending. The owner approved funded Base tests using the matching `TEST_WALLET_ADDRESS` / `TEST_WALLET_PRIVATE_KEY`; that pair was checked without disclosure. `ATTESTDNS_PRICE_USDC=0.01` sets the editable native-USDC fee, converted to atomic units internally. `ATTESTDNS_PAYMENT_TIMEOUT_SECONDS=300` remains in seconds at the owner's direction. No funded purchase, settlement or swap has run yet.
+The owner-approved TEST_WALLET_ADDRESS purchase debited exactly 0.01 USDC, verified its Primus proof, settled once in Base transaction 0xfe384594dda5e803c9d64bf49a65d462d86c0a94543f4625f79889b8c72fd347 and recovered through private wallet history. No buyer transaction occurred and ETH was unchanged. The wallet held ETH, so a zero-ETH-balance live test has not been claimed. ATTESTDNS_PRICE_USDC is the human-readable fee; ATTESTDNS_PAYMENT_TIMEOUT_SECONDS remains seconds. [Runtime and evidence](BASE_WORKFLOW.md).
 
 ## 9. Durable execution and payment recovery
 
-Status — pending.
+Status — Implemented and qualified with real durable purchase/restart recovery plus failure/concurrency fixtures.
 
 Persist jobs, proof artifacts and payment attempts. Atomically claim each request and authorization identity. Save the verified proof before settlement. Reconcile uncertain settlement with the same authorization. Test restarts, concurrent retries and lost responses for exactly one charge.
 
+Evidence: src/server/attestationService.ts, journalStore.ts and baseSettlement.ts save a verified proof before settlement, claim authorization identities atomically, lease jobs, reconcile exact native-USDC events and remove payment payloads at terminal states. Real purchase and fresh-process receipt/history recovery passed. API fixtures cover concurrent retries, lost responses, cancellation, source failure and ownership.
+
 ## 10. Private wallet history API
 
-Status — pending.
+Status — Implemented and live-qualified for private wallet-signed Base history.
 
 Wallet-signed sessions and paginated history derived from verified owner/payer identity. Cross-device access, account changes, expiry, receipt authorization and recovered jobs must retain ownership. Record payment chain separately from wallet identity.
 
+Evidence: walletSession.ts consumes challenges atomically and creates domain-bound wallet sessions. History indexes use timestamp-plus-ID lexicographic cursors so equal timestamps cannot skip entries. Real wallet-signed recovery and ownership fixtures pass.
+
 ## 11. API integration tests
 
-Status — pending.
+Status — Implemented: 142 API/unit tests pass; the existing credential-free CI includes API tests and both builds.
 
 Exercise schemas, payment headers, altered quotes, incorrect payee/asset/network, expiration, malformed proof, source failure, concurrency, cancellation, CORS, history authorization and redacted errors. Run API tests in CI.
 
 ## 12. Claim builder UI
 
-Status — pending.
+Status — Implemented and browser-fixture-qualified for the initial public Base flow. Authenticated source UI follows milestone 6.
 
 Wire URL/template selection, claim rules, validation, quote creation and disclosure/fee review. Keep provider credentials in the registered source flow. Form state survives funding and recoverable errors.
 
+Evidence: src/ui/main.tsx, useAttestDNS.ts and api.ts implement source/claim inputs, exact disclosure and fee review, wallet connection, payment, polling and receipts. Browser build and the public browser fixture pass.
+
 ## 13. PULSE Wallet & funding integration
 
-Status — pending.
+Status — Existing PULSE wallet, Base switching and funding drawer integrated. Browser connection/readiness fixtures pass; live funding swap qualification remains.
 
-Reuse PULSE's real connection, switching and funding drawer. Preserve one active provider. Refresh balances and quotes on account/RPC change. Use quoted-fee readiness and confirmed funding before returning to the claim. Exercise all five network funding presentations.
+Reuse PULSE's real connection, switching and funding drawer. Preserve one active provider. Refresh balances and quotes on account/RPC change. Use quoted-fee readiness and confirmed funding before returning to the claim. The initial qualification covers Base; the owner deferred other network presentations to milestones 19-22.
+
+Evidence: src/pulse contains the actual PULSE wallet, network, SwapPanel and AppKit dependency closure. Product quote amount drives funding readiness. Account/network changes invalidate quotes and balances; swaps keep their explicit wallet transaction.
 
 ## 14. Real progress and recovery UI
 
-Status — pending.
+Status — Implemented for actual journal stages, signature rejection, cancellation and same-job reload/resume.
 
 Display backend stages for authorization, source access, proof verification, settlement and completion. Add elapsed time, source-login continuation, signature rejection, cancellation, long-running status and reload recovery.
 
+Evidence: the UI reads actual backend stages, preserves the draft through funding/signature rejection and restores wallet-scoped job capabilities after reload. Cancellation is enforced before proof settlement; uncertain settlement resumes the same job.
+
 ## 15. Receipt and wallet history UI
 
-Status — pending.
+Status — Implemented and browser-fixture-qualified for original JSON export and wallet-owned history.
 
 Inspect original signed evidence, download JSON, filter and paginate connected-wallet history, resume the same job and deliberately start a new verification. Implement focus management, accessible statuses and responsive layouts.
 
+Evidence: original proof inspection and JSON download, payer-owned history, source/status filtering, pagination, Open receipt and Verify again are wired. The browser fixture checks export, reload and account isolation.
+
 ## 16. Browser end-to-end tests
 
-Status — pending.
+Status — Public Base browser fixture passes for purchase, declined signing, export, reload and wallet isolation. Authenticated-source cases await milestone 6.
 
 Cover public URL, authenticated template, wallet connection, low-balance funding, account/network changes, rejected prompts, source cancellation, reload, receipt export, history and duplicate recovery. Label local fixtures and real wallet acceptance independently.
 
+Evidence: scripts/browser.e2e.mts uses installed Chrome, an ephemeral wallet and explicitly simulated proof/payment providers. The independent funded API evidence is real and is labelled separately.
+
 ## 17. Agent end-to-end tests
 
-Status — pending.
+Status — Real public Base agent purchase and fresh-process recovery pass; lost-settlement-response behavior is covered by API fixtures. Authenticated-agent cases await milestone 7.
 
 The buyer CLI handles 402, reviewed origin/recipient/asset/network, spend limits, authorization, polling, independent verification and lost-response recovery. Test the public HTTP entry points and exactly one settlement.
 
+Evidence: scripts/qualify-base.mjs completed a real 0.01 USDC purchase, checked the original signature, confirmed zero buyer transactions/unchanged ETH and recovered the same receipt in a fresh process and wallet session. Public artifact: docs/evidence/base-x402-purchase.json.
+
 ## 18. On-chain verification and publication
 
-Status — pending.
+Status — Existing Base verifier qualified with real original proofs and negative controls. Optional consumer publication is not required for the current flow.
 
 Qualify each advertised Primus verifier with the selected proof format. Reuse existing deployments where compatible. Core proof generation, receipts and private history require no new AttestDNS contract. For consumer-required public publication, use a sponsored relayer and a product-specific source/context/freshness/replay policy. Private receipts stay wallet-authorized. Claim Solana compatibility only with an identified compatible program and passing acceptance evidence. [CONTRACTS.md](CONTRACTS.md) specifies this boundary.
 
 ## 19. Arbitrum qualification
 
-Status — pending.
+Status — Deferred by owner: initial demo is Base-only; broaden RPCs only when requested.
 
 Native USDC funding, x402 authorization, real settlement, receipt verification and interrupted-response recovery on Arbitrum.
 
 ## 20. X Layer qualification
 
-Status — pending.
+Status — Deferred by owner: initial demo is Base-only; broaden RPCs only when requested.
 
 PULSE OKB-to-USDT0 funding, OKX x402 authorization, settlement and recovery on X Layer.
 
 ## 21. Robinhood qualification
 
-Status — pending.
+Status — Deferred by owner: initial demo is Base-only; broaden RPCs only when requested.
 
 USDG funding, configured PULSE settlement runtime, real payment and recovery on Robinhood. Check relayer gas and durable journal readiness.
 
 ## 22. Arc qualification
 
-Status — pending.
+Status — Deferred by owner: initial demo is Base-only; broaden RPCs only when requested.
 
 Gateway USDC funding, signature, Gateway acceptance, eventual batch evidence and recovery. Keep wallet gas USDC, wallet token USDC and Gateway spendable balance correctly represented.
 
@@ -177,6 +191,6 @@ Match listing to the marketplace's actual supported payment chain. Integrate doc
 
 ## 24. PULSE launch and complete documentation
 
-Status — pending.
+Status — Landing description and separate genuine activity block implemented locally. Vercel project/environment configured; hosted route and final launch checks remain in progress.
 
 Mount `/attestdns/` under the approved product name. Add description immediately below ThesisStamp's description and genuine aggregate activity below ThesisStamp's stats. Verify deep links, assets, API proxy, payment headers, privacy and existing PULSE/ThesisStamp routes. Finish README system, dataflow, browser, agent, settlement and recovery diagrams with exact setup and reproducible test evidence.

@@ -1,0 +1,12 @@
+.wallet-connect-choice { display: grid; grid-template-columns: 42px minmax(0,1fr) auto; align-items: center; gap: .75rem; width: 100%; padding: .8rem; border: 1px solid var(--line); border-radius: 13px; background: color-mix(in srgb,var(--card) 84%,transparent); color: var(--text); text-align: left; cursor: pointer; }
+.wallet-connect-choice:hover,.wallet-connect-choice:focus-visible { border-color: var(--cyan); background: color-mix(in srgb,var(--cyan) 8%,var(--card)); }
+.wallet-connect-choice:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; }
+.wallet-connect-choice.okx { border-color: color-mix(in srgb,var(--mint) 44%,var(--line)); }
+.wallet-connect-choice>span:nth-child(2) { display: grid; gap: .2rem; min-width: 0; }
+.wallet-connect-choice strong { font: 700 .76rem var(--display); }
+.wallet-connect-choice small { color: var(--muted); font-size: .58rem; line-height: 1.45; }
+.wallet-connect-choice>b { color: var(--cyan); font-size: 1rem; }
+.wallet-choice-logo { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 12px; background: #fff; color: #111; font: 900 1rem var(--display); }
+.wallet-choice-logo.okx { grid-template-columns: repeat(2,8px); grid-template-rows: repeat(2,8px); align-content: center; justify-content: center; gap: 3px; background: #050505; }
+.wallet-choice-logo.okx i { width: 8px; height: 8px; border: 2px solid #fff; border-radius: 1px; }
+.wallet-choice-logo.walletconnect { color: #1675e8; }

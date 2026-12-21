@@ -13,9 +13,10 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: npm ci --ignore-scripts
+      - run: npm ci --ignore-scripts --legacy-peer-deps
       - name: Import the complete Core SDK without workspace dependencies
         run: node -e "require('@primuslabs/zktls-core-sdk')"
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - run: npm run build:web

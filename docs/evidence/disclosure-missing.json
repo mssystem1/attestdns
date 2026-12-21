@@ -1,0 +1,23 @@
+{
+  "scenario": "missing",
+  "source": "https://jsonplaceholder.typicode.com/todos/1",
+  "request": {
+    "targetUrl": "https://jsonplaceholder.typicode.com/todos/1",
+    "method": "GET",
+    "inputs": {},
+    "claims": [
+      {
+        "name": "missing",
+        "path": "$.missingField",
+        "operation": "reveal"
+      }
+    ],
+    "recipient": "0x1111111111111111111111111111111111111111"
+  },
+  "jobId": "att_4c59a429e483c7f532c0b45d8474946b",
+  "status": "expected_rejection",
+  "code": "proof_field_missing",
+  "attestationReturned": false,
+  "paymentSettlements": 0,
+  "buyerTransactions": 0
+}

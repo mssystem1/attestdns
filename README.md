@@ -6,14 +6,20 @@ The user selected AttestDNS as the product name. Product source lives in `apps/a
 
 ## Current implementation
 
-Milestones 1–4 deliver the [UI/UX specification](docs/UX.md), API foundation, approved source checks and reusable headless public proof service. The current suite passes 126 tests, type checking and server build. The [original service proof](docs/evidence/primus-public-service.json) passed the parent's signature/policy checks and the existing Base verifier at block `73353414`; modified data was rejected. Authenticated sources, remaining disclosure coverage, settlement and the fully wired browser remain in their subsequent milestones. The API currently advertises no live paid rail.
+The public Base workflow is implemented: source and claim builder, PULSE wallet/funding drawer, reviewed USDC authorization, bounded Primus proof, independent existing Base verifier check, durable settlement/recovery, original receipt export and private wallet history. The complete API/unit suite passes **142 tests**, type checking and the browser build.
+
+A real owner-approved purchase debited **0.01 USDC**, verified the original proof, confirmed the native-USDC authorization and transfer in Base transaction [0xfe384594...c72fd347](https://basescan.org/tx/0xfe384594dda5e803c9d64bf49a65d462d86c0a94543f4625f79889b8c72fd347), and reopened the receipt through wallet-signed history in a fresh API process. Buyer transaction count and ETH balance stayed unchanged. The approved test wallet held ETH; this is not a zero-ETH-balance acceptance claim. [Sanitized original evidence](docs/evidence/base-x402-purchase.json).
+
+The configured `PRIMUS_APP_ID_ATTESTDNS` and `PRIMUS_APP_SECRET_ATTESTDNS` work with the Core SDK. No Developer Hub template ID is needed for this public Core flow. Authenticated browser sources and scoped agent connectors retain milestones 6 and 7; they are not advertised as available in the catalog. Additional payment chains remain deferred until requested.
+
+[Runtime, payment and recovery guide](docs/BASE_WORKFLOW.md) ? [UI specification](docs/UX.md) ? [24 milestones](docs/MILESTONES.md).
 
 ## Local API development
 
 Use Node.js 22. From `apps/attestdns` in PULSE, or from the root of the separate product checkout, install and run the same package.
 
 ```sh
-npm ci --ignore-scripts
+npm ci --ignore-scripts --legacy-peer-deps
 npm run typecheck
 npm run check:env
 npm run check:verifiers
@@ -47,7 +53,7 @@ The qualification command also requires the actual Primus HTTP stream to pass `H
 
 Core SDK 0.3.9 uses empty `parseType` strings in these signed artifacts. Reveal values appear in `data`. Successful equality and threshold assertions are carried in signed `attConditions`, with `data` equal to `{}`. The product's policy validator checks that exact representation. It does not invent boolean data fields or edit the signed artifact. Receipt exports require exact selectors, context, lifetime, signed request metadata, condition operators/values and disclosure keys.
 
-[Configuration ownership](docs/CONFIGURATION.md) maps PULSE's actual facilitator, RPC, payment and persistence variables to milestones 8, 9, 13 and 19–22. The standalone product now loads explicit Base payment candidate settings and shared CDP provider credentials. `npm run check:payments` checks Base/native USDC and authenticated facilitator support without submitting a buyer payment or enabling a paid rail. It passed against the real provider; quote execution, settlement and the funded zero-ETH E2E test remain pending. Other payment adapters and persistence retain their milestone gates. [Contract requirements](docs/CONTRACTS.md) distinguishes existing Primus verification from optional consumer-specific sponsored publication.
+[Configuration ownership](docs/CONFIGURATION.md) maps PULSE's actual facilitator, RPC, payment and persistence variables to milestones 8, 9, 13 and 19–22. The standalone product now loads explicit Base payment candidate settings and shared CDP provider credentials. `npm run check:payments` checks Base/native USDC and authenticated facilitator support without submitting a buyer payment or enabling a paid rail. It passed against the real provider; real Base quote execution, settlement, durable persistence and wallet recovery now pass. The distinct zero-ETH-balance test remains unexecuted. Other payment adapters retain their milestone gates. [Contract requirements](docs/CONTRACTS.md) distinguishes existing Primus verification from optional consumer-specific sponsored publication.
 
 Configure the fee in real USDC with `ATTESTDNS_PRICE_USDC=0.01`. The app converts it exactly to atomic units internally. `ATTESTDNS_PAYMENT_TIMEOUT_SECONDS=300` means a five-minute quote/payment authorization expiry; this setting remains in seconds.
 
@@ -74,13 +80,10 @@ flowchart LR
     Worker --> Source[Approved HTTPS source]
     API --> Facilitator[x402 facilitator]
     Facilitator --> PayChain[Selected payment chain]
-    UI --> Extension[Primus authenticated-template flow]
-    Extension --> Source
-    Extension --> API
     API --> Verifier[Independent Primus verifier]
 ```
 
-PULSE provides its existing wallet and Wallet & funding components through an integration boundary. The product owns its URL/template form, reviewed claims, jobs and private receipts. The server signs only approved authenticated-template requests and keeps Primus application secrets server-side. The headless SDK requests the upstream source itself. Source credentials use scoped connectors or the source-site browser session.
+PULSE provides its existing wallet and Wallet & funding components through an integration boundary. The product owns its URL/template form, reviewed claims, jobs and private receipts. The public server keeps Primus credentials server-side and requests the upstream source through the standard SDK. Registered authenticated browser sources and scoped agent credentials retain their own integration milestones and are not yet advertised as available.
 
 ## Request and payment workflow
 
@@ -95,9 +98,9 @@ sequenceDiagram
     Buyer->>API: Source URL/template and claims
     API-->>Buyer: Reviewed terms and HTTP 402
     Buyer->>API: Same request and payment authorization
-    API->>Store: Atomically claim request and authorization
     API->>Pay: Verify authorization
-    API->>Primus: Approved source request or template
+    API->>Store: Atomically claim request and authorization
+    API->>Primus: Approved public request, selectors and job binding
     Primus->>Source: Attested TLS request
     Source-->>Primus: Source response
     Primus-->>API: Signed attestation
@@ -107,7 +110,7 @@ sequenceDiagram
     API-->>Buyer: Receipt or authenticated recovery URL
 ```
 
-Native USDC on Base/Arbitrum uses an off-chain payment authorization and facilitator gas. PULSE X Layer uses USDT0, Robinhood uses USDG and Arc uses Circle Gateway USDC. Catalog entries reflect qualified live rails. The payment chain and proof verifier chain are independent fields. Funding swaps and Gateway deposits retain their own explicit wallet approvals.
+The initial qualified rail is native USDC on Base with an off-chain authorization and facilitator gas. Broader payment chains are deferred until the owner requests qualification. Catalog entries reflect qualified live rails. The payment chain and proof verifier chain are independent fields. Funding swaps and Gateway deposits retain their own explicit wallet approvals.
 
 ## Evidence and trust
 
@@ -143,3 +146,9 @@ For each private source, check the original signed request metadata and disclose
 - [OWASP SSRF prevention](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html)
 - [TermiX network configuration](https://docs.termix.ai/aacp/network)
 - [TermiX receipt/artifact delivery](https://docs.termix.ai/api-reference/orders)
+
+## Browser and deployment checks
+
+`npm run dev:web` runs the claim builder at `http://127.0.0.1:5182/attestdns/`. `npm run build:vercel` builds the server and separate web output. `npm run test:browser` uses installed Chrome with an ephemeral wallet and simulated proof/payment providers; it checks declined signing, a complete UI purchase, original JSON export, reload recovery, private history and account isolation. The real funded API purchase is recorded separately in the evidence above.
+
+Vercel hosts the product UI/API and keeps Primus, CDP, RPC and KV credentials in its environment. The browser reuses the deployed PULSE funding API and public wallet picker settings. The SDK uses WASM/ProxyTLS; installation ignores native build scripts. The existing CI performs credential-free checks only.
