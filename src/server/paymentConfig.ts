@@ -4,7 +4,7 @@ import { paymentOptionSchema } from "../shared/contracts.js";
 import { readVerifierRpcUrls, type VerifierEnvironment } from "./verifierConfig.js";
 
 export const paymentEnvironmentNames = [
-  "ATTESTDNS_ENABLED_NETWORKS", "ATTESTDNS_PAY_TO_ADDRESS", "ATTESTDNS_PRICE_ATOMIC", "ATTESTDNS_PAYMENT_TIMEOUT_SECONDS",
+  "ATTESTDNS_ENABLED_NETWORKS", "ATTESTDNS_PAY_TO_ADDRESS", "ATTESTDNS_PRICE_ATOMIC", "ATTESTDNS_PAYMENT_TIMEOUT_SECONDS", "ATTESTDNS_PUBLIC_ORIGIN",
   "CDP_FACILITATOR_URL", "CDP_API_KEY_ID", "CDP_API_KEY_SECRET",
 ] as const;
 export type PaymentEnvironment = Partial<Record<typeof paymentEnvironmentNames[number], string>> & VerifierEnvironment;
@@ -33,6 +33,7 @@ export interface BaseProviderConfiguration {
   readonly cdp: Readonly<{ keyId: string; keySecret: string; keyFormat: "EdDSA" | "ES256" }>;
 }
 export interface BasePaymentConfiguration extends BaseProviderConfiguration {
+  readonly publicOrigin: string;
   readonly payTo: Address;
   readonly amount: string;
   readonly maxTimeoutSeconds: number;
@@ -88,5 +89,12 @@ export function readBasePaymentConfiguration(environment: PaymentEnvironment): R
   if (!paymentOptionSchema.shape.amount.safeParse(amount).success) throw new PaymentConfigurationError("ATTESTDNS_PRICE_ATOMIC");
   const timeout = environment.ATTESTDNS_PAYMENT_TIMEOUT_SECONDS?.trim() ?? "300";
   if (!/^[0-9]+$/.test(timeout) || Number(timeout) < 30 || Number(timeout) > 900) throw new PaymentConfigurationError("ATTESTDNS_PAYMENT_TIMEOUT_SECONDS");
-  return Object.freeze({ ...readBaseProviderConfiguration(environment), payTo: getAddress(recipient), amount: amount!, maxTimeoutSeconds: Number(timeout) });
+  let publicOrigin: string;
+  try {
+    const input = environment.ATTESTDNS_PUBLIC_ORIGIN?.trim() ?? "https://ai-pulse.tech";
+    const url = new URL(input);
+    if (url.protocol !== "https:" || url.username || url.password || url.port || url.pathname !== "/" || url.search || input.includes("#")) throw new Error();
+    publicOrigin = url.origin;
+  } catch { throw new PaymentConfigurationError("ATTESTDNS_PUBLIC_ORIGIN"); }
+  return Object.freeze({ ...readBaseProviderConfiguration(environment), publicOrigin, payTo: getAddress(recipient), amount: amount!, maxTimeoutSeconds: Number(timeout) });
 }

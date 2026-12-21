@@ -24,7 +24,7 @@ export const baseTokenReadinessAbi = [
 ] as const;
 const supportedSchema = z.object({
   kinds: z.array(z.object({ x402Version: z.number().int(), scheme: z.string(), network: z.string() }).passthrough()).max(1024),
-  signers: z.record(z.array(z.string().max(128)).max(128)).default({}),
+  signers: z.record(z.string(), z.array(z.string().max(128)).max(128)).default({}),
 }).passthrough();
 
 /** Read-only provider preconditions. This neither enables a rail nor verifies/settles a buyer payment. */

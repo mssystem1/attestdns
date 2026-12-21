@@ -77,3 +77,16 @@ test("Base payment RPCs reuse the verifier configuration and exclude unrelated v
   });
   assert.throws(() => readBaseProviderConfiguration({ ...environment, BASE_RPC_URL: "", BASE_RPC_FALLBACK_URL: "" }), field("BASE_RPC_URL"));
 });
+
+test("payment resource origin comes only from bounded HTTPS server configuration", () => {
+  assert.equal(readBasePaymentConfiguration(environment)!.publicOrigin, "https://ai-pulse.tech");
+  assert.equal(readBasePaymentConfiguration({ ...environment, ATTESTDNS_PUBLIC_ORIGIN: "https://demo.example/" })!.publicOrigin, "https://demo.example");
+  for (const origin of ["http://private-origin.example", "https://private-origin.example/path", "https://private-origin.example?q=value",
+    "https://private-origin.example/#fragment", "https://private-value@private-origin.example", "https://private-origin.example:444"]) {
+    assert.throws(() => readBasePaymentConfiguration({ ...environment, ATTESTDNS_PUBLIC_ORIGIN: origin }), error => {
+      assert.ok(field("ATTESTDNS_PUBLIC_ORIGIN")(error));
+      assert.equal((error as Error).message.includes("private-"), false);
+      return true;
+    });
+  }
+});

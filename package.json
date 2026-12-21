@@ -16,23 +16,29 @@
     "check:env": "tsx src/server/checkEnvironment.ts",
     "check:verifiers": "tsx src/server/checkVerifiers.ts",
     "check:payments": "tsx src/server/checkPayments.ts",
+    "check:sources": "tsx src/server/checkSources.ts",
     "qualify:primus": "npm run build && node scripts/qualify-primus.mjs",
     "test": "tsx --test src/**/*.test.ts",
     "start": "node dist/server/index.js",
-    "export": "node scripts/export-repository.mjs",
-    "check:sources": "tsx src/server/checkSources.ts"
+    "export": "node scripts/export-repository.mjs"
   },
   "dependencies": {
     "@primuslabs/zktls-core-sdk": "0.3.9",
+    "@x402/core": "2.34.0",
+    "@x402/evm": "2.34.0",
     "express": "4.22.2",
     "ipaddr.js": "2.2.0",
     "jose": "6.2.8",
     "react": "19.0.0",
     "react-dom": "19.0.0",
     "tslib": "2.9.1",
-    "viem": "2.55.5",
-    "zod": "3.25.76",
-    "zod-to-json-schema": "3.25.1"
+    "viem": "2.58.14",
+    "zod": "4.6.7"
+  },
+  "overrides": {
+    "@ethersproject/providers": {
+      "ws": "8.23.4"
+    }
   },
   "devDependencies": {
     "@types/express": "4.17.21",

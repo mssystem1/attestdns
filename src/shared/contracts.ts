@@ -35,7 +35,7 @@ export const verifyRequestSchema = z.object({
   templateId: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/).optional(),
   sourceProfileId: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/).optional(),
   method: z.enum(["GET", "POST"]).default("GET"),
-  inputs: z.record(z.string().max(2048)).default({}),
+  inputs: z.record(z.string(), z.string().max(2048)).default({}),
   parsePath: jsonPathSchema.optional(),
   claims: z.array(claimSchema).min(1).max(16).optional(),
   recipient: walletAddressSchema,
@@ -77,7 +77,7 @@ export const paymentOptionSchema = z.object({
   amount: z.string().regex(/^[1-9]\d{0,29}$/),
   payTo: walletAddressSchema,
   maxTimeoutSeconds: z.number().int().positive(),
-  extra: z.record(z.unknown()).optional(),
+  extra: z.record(z.string(), z.unknown()).optional(),
 }).strict();
 
 export const catalogSchema = z.object({

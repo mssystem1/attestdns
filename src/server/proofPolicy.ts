@@ -32,7 +32,7 @@ const conditionSchema = z.object({
   reveal_id: z.string().max(64),
   value: z.string().max(512).optional(),
 }).strict();
-const contextSchema = z.record(z.string().max(512));
+const contextSchema = z.record(z.string(), z.string().max(512));
 
 function parseJson(text: string, failure: ProofPolicyError["code"]): unknown {
   try { return JSON.parse(text); } catch { throw new ProofPolicyError(failure); }
@@ -74,7 +74,7 @@ export function checkAttestationPolicy(artifact: unknown, expected: ExpectedProo
       return condition.field === claim.path && condition.reveal_id === claim.name && condition.op === op &&
         (claim.operation === "reveal" ? condition.value === undefined || condition.value === "" : condition.value === claim.value);
     })) throw new ProofPolicyError("proof_conditions_mismatch");
-  const data = z.record(z.string().max(4096)).safeParse(parseJson(proof.data, "proof_disclosure_mismatch"));
+  const data = z.record(z.string(), z.string().max(4096)).safeParse(parseJson(proof.data, "proof_disclosure_mismatch"));
   const reveals = expected.claims.filter(claim => claim.operation === "reveal");
   if (!data.success || Object.keys(data.data).length !== reveals.length ||
     !reveals.every(claim => Object.hasOwn(data.data, claim.name))) throw new ProofPolicyError("proof_disclosure_mismatch");

@@ -1,4 +1,4 @@
-import { zodToJsonSchema } from "zod-to-json-schema";
+import { z } from "zod";
 import {
   apiErrorSchema, apiVersion, catalogSchema, jobSchema, paymentOptionSchema,
   productName, verifyRequestSchema,
@@ -12,8 +12,12 @@ function failure(description: string) {
   return { description, ...json({ $ref: "#/components/schemas/ApiError" }) };
 }
 
+function schemaJson(schema: z.ZodType) {
+  return z.toJSONSchema(schema, { target: "draft-07", io: "input" });
+}
+
 const verifyRequestJson = {
-  ...zodToJsonSchema(verifyRequestSchema, { target: "jsonSchema7" }),
+  ...schemaJson(verifyRequestSchema),
   allOf: [
     { oneOf: [{ required: ["targetUrl"], not: { required: ["templateId"] } }, { required: ["templateId"], not: { required: ["targetUrl"] } }] },
     { oneOf: [{ required: ["claims"], not: { required: ["parsePath"] } }, { required: ["parsePath"], not: { required: ["claims"] } }] },
@@ -96,10 +100,10 @@ export const openApi = {
     },
     schemas: {
       VerifyRequest: verifyRequestJson,
-      PaymentOption: zodToJsonSchema(paymentOptionSchema, { target: "jsonSchema7" }),
-      Catalog: zodToJsonSchema(catalogSchema, { target: "jsonSchema7" }),
-      Job: zodToJsonSchema(jobSchema, { target: "jsonSchema7" }),
-      ApiError: zodToJsonSchema(apiErrorSchema, { target: "jsonSchema7" }),
+      PaymentOption: schemaJson(paymentOptionSchema),
+      Catalog: schemaJson(catalogSchema),
+      Job: schemaJson(jobSchema),
+      ApiError: schemaJson(apiErrorSchema),
       Attestation: {
         type: "object", required: ["recipient", "request", "reponseResolve", "data", "attConditions", "timestamp", "additionParams", "attestors", "signatures"],
         description: "Original Primus enterprise artifact. Retain the SDK field spelling reponseResolve and all signed fields.",

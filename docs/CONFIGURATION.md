@@ -18,6 +18,7 @@ These settings are implemented. They configure the payment candidate; they do no
 | `ATTESTDNS_PAY_TO_ADDRESS` | Explicit nonzero payment recipient, required when Base is selected. Shared PULSE `PAY_TO_ADDRESS` is not inherited. |
 | `ATTESTDNS_PRICE_ATOMIC` | Positive integer string, at most 30 digits. `10000` represents 0.01 native USDC. No floating-point conversion or implicit live price. |
 | `ATTESTDNS_PAYMENT_TIMEOUT_SECONDS` | Authorization lifetime candidate, 30–900 seconds; default 300. |
+| `ATTESTDNS_PUBLIC_ORIGIN` | Canonical HTTPS service origin; default `https://ai-pulse.tech`. The quote resource is `/attestdns/api/verify`. No credentials, query, fragment, alternate port or non-root path. |
 | `CDP_FACILITATOR_URL` | Only `https://api.cdp.coinbase.com/platform/v2/x402` is permitted, with an optional trailing slash. Credentials cannot be directed to an arbitrary host/path. |
 | `CDP_API_KEY_ID`, `CDP_API_KEY_SECRET` | Existing PULSE CDP credentials. Supports the existing 64-byte Ed25519 and P-256 PKCS8 PEM formats, including escaped PEM newlines. |
 | `BASE_RPC_URL`, `BASE_RPC_FALLBACK_URL` | Same bounded HTTPS configuration as verifier reads. Every fallback must identify Base before asset reads. |
@@ -50,7 +51,13 @@ The following names are found in PULSE's actual configuration and runtimes. Base
 | Durable jobs/payment journal | `QUEUE_PROVIDER`, `REDIS_URL`, or permitted `KV_REST_API_URL` / `KV_REST_API_TOKEN`; separate product namespace | 9 |
 | Browser payment recipient and enabled chains | `VITE_PAY_TO_ADDRESS`, `VITE_ENABLED_NETWORKS`, host-reviewed product quote | 13 |
 
-AttestDNS owns its fee, recipient, enabled-rail policy, quote lifetime, service origin, persistence namespace and retention. The Base candidate now uses the explicit product settings above. Quote construction, settlement execution and recovery remain separate acceptance work. Shared facilitator credentials are reused through the PULSE integration boundary. Another PULSE route's price or recipient override is not accepted as an oracle quote.
+AttestDNS owns its fee, recipient, enabled-rail policy, quote lifetime, service origin, persistence namespace and retention. The Base candidate uses the explicit product settings above. Quote construction and authorization verification now have local interoperability tests; settlement execution, durable recovery and funded acceptance remain separate work. Shared facilitator credentials are reused through the PULSE integration boundary. Another PULSE route's price or recipient override is not accepted as an oracle quote.
+
+## Base quote and authorization implementation
+
+`createBasePaymentQuote(configuration, source, idempotencyKey, now?)` binds the prepared request hash and recipient to exact Base/native-USDC terms and a canonical resource URL. `verifyBasePayment(...)` checks the standard x402 v2 envelope, authorization fields and expiry, then calls a verification-only CDP adapter using the unchanged PULSE authentication helper. It accepts the facilitator-verified payer as identity and returns a stable authorization identity for milestone 9's atomic claim. It does not infer ownership from the receipt recipient or call `/settle`.
+
+Ten payment tests and six provider HTTP tests cover standard off-chain authorization, altered financial/resource/request terms, malformed numbers, expiry, identity, duplicate authorization identity, immutable inputs, provider declines, authentication, redacted errors, redirects, byte/deadline limits and cancellation. Seven configuration tests include canonical origin validation. PULSE's installed x402 2.20.0 client also produced an authorization accepted by the product's x402 2.34.0 adapter with an independently valid typed signature; this local interoperability check submitted no provider request or transaction. Actual payment and recovery acceptance remain milestones 8 and 9.
 
 ## Provider and asset mapping
 
