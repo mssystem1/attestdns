@@ -65,6 +65,24 @@ test("an RPC failure cannot count as successful rejection of a modified proof", 
     error => error instanceof VerifierError && error.code === "verifier_rpc_unavailable");
 });
 
+test("verification retries a failed contract RPC through an independently checked fallback", async context => {
+  const unavailable = await fixture(context, "0x2105", "0x6001", false, true);
+  const correct = await fixture(context, "0x2105", "0x6001");
+  const result = await verifyThroughPrimusContract(configuration([unavailable.url, correct.url]), artifact);
+  assert.equal(result.valid, true);
+  assert.equal(result.blockNumber, "4660");
+  assert.deepEqual(unavailable.methods, ["eth_chainId", "eth_getCode", "eth_blockNumber", "eth_call"]);
+  assert.deepEqual(correct.methods, ["eth_chainId", "eth_getCode", "eth_blockNumber", "eth_call"]);
+});
+
+test("a contract rejection never falls through to a second provider", async context => {
+  const rejected = await fixture(context, "0x2105", "0x6001", true);
+  const other = await fixture(context, "0x2105", "0x6001");
+  await assert.rejects(verifyThroughPrimusContract(configuration([rejected.url, other.url]), artifact),
+    error => error instanceof VerifierError && error.code === "verifier_proof_rejected");
+  assert.deepEqual(other.methods, []);
+});
+
 test("cancellation closes an actual pending RPC and never advances to a fallback", async context => {
   let started!: () => void;
   let disconnected!: () => void;

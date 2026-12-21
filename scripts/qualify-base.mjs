@@ -28,17 +28,25 @@ const balances = async () => ({ eth: (await client.getBalance({ address: account
   usdc: (await client.readContract({ address: config.basePayment.asset.address, abi, functionName: "balanceOf", args: [account.address] })).toString(),
   nonce: await client.getTransactionCount({ address: account.address }) });
 const before = await balances(); assert.ok(BigInt(before.usdc) >= 10_000n, "The test wallet needs native Base USDC");
-const app = await createRuntime(config); const server = app.listen(0, "127.0.0.1"); await once(server, "listening");
-const origin = "http://127.0.0.1:" + server.address().port;
+const originIndex = process.argv.indexOf("--api-origin");
+const remoteOrigin = originIndex >= 0 ? process.argv[originIndex + 1] : undefined;
+if (remoteOrigin) {
+  const parsed = new URL(remoteOrigin);
+  assert.ok(parsed.protocol === "https:" && !parsed.username && !parsed.password && !parsed.search && !parsed.hash && parsed.pathname === "/attestdns/api", "Use the owned HTTPS AttestDNS API origin");
+}
+let server;
+if (!remoteOrigin) { const app = await createRuntime(config); server = app.listen(0, "127.0.0.1"); await once(server, "listening"); }
+const origin = remoteOrigin ?? "http://127.0.0.1:" + server.address().port;
 const request = { targetUrl: "https://raw.githack.com/mssystem1/attestdns/main/fixtures/public-source.json", recipient: account.address,
   claims: [{ name: "status", path: "$.status", operation: "equals", value: "READY" }] };
 mkdirSync(new URL("../.pulse/qualification/", import.meta.url), { recursive: true });
-const recoveryFile = new URL("../.pulse/qualification/base-purchase-recovery.json", import.meta.url);
+const label = remoteOrigin ? "base-remote-purchase" : "base-purchase";
+const recoveryFile = new URL("../.pulse/qualification/" + label + "-recovery.json", import.meta.url);
 let recovery;
 async function call(path, init = {}) {
-  const response = await fetch(origin + path, { ...init, signal: AbortSignal.timeout(30_000) });
+  const response = await fetch(origin + path, { ...init, redirect: "error", signal: AbortSignal.timeout(30_000) });
   const data = await response.json();
-  if (!response.ok && response.status !== 402) throw new Error(data.error?.code ?? "acceptance_http_failed");
+  if (!response.ok && response.status !== 402) throw Object.assign(new Error("Acceptance HTTP request failed"), { code: data.error?.code ?? "acceptance_http_failed" });
   return { response, data };
 }
 try {
@@ -67,7 +75,7 @@ try {
     const { data } = await call("/jobs/" + recovery.id, { headers });
     if (data.job.stage !== previous) { previous = data.job.stage; console.log(JSON.stringify({ jobId: recovery.id, stage: previous })); }
     if (previous === "completed") { completed = true; break; }
-    if (["failed", "cancelled"].includes(previous)) throw new Error(data.job.error?.code ?? "acceptance_job_failed");
+    if (["failed", "cancelled"].includes(previous)) throw Object.assign(new Error("Acceptance job did not complete"), { code: data.job.error?.code ?? "acceptance_job_failed" });
     if (previous === "reconciling" && attempt % 5 === 0) await call("/jobs/" + recovery.id + "/resume", { method: "POST", headers });
     await new Promise(resolve => setTimeout(resolve, 2500));
   }
@@ -90,10 +98,10 @@ try {
   for (const name of ["PRIMUS_APP_ID_ATTESTDNS", "PRIMUS_APP_SECRET_ATTESTDNS", "TEST_WALLET_PRIVATE_KEY", "CDP_API_KEY_SECRET"]) {
     const value = environment[name]; if (value?.length > 8 && serialized.includes(value)) throw new Error("Acceptance artifact credential scan failed");
   }
-  writeFileSync(new URL("../.pulse/qualification/base-purchase.json", import.meta.url), serialized);
+  writeFileSync(new URL("../.pulse/qualification/" + label + ".json", import.meta.url), serialized);
   console.log(JSON.stringify({ jobId: recovery.id, status: "completed", transaction: receipt.payment.transaction,
     buyerTransactions: 0, sdkSignatureValid: true, privateWalletHistory: true, feeUSDC: "0.01" }));
-} finally { server.closeAllConnections(); server.close(); }
+} finally { server?.closeAllConnections(); server?.close(); }
 }
 main().catch(error => {
   const code = typeof error?.code === "string" && /^[a-z_]{1,80}$/.test(error.code) ? error.code :

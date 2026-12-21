@@ -74,20 +74,29 @@ export async function connectVerifier(configuration: VerifierConfiguration, sign
 /** Read call only. Caller must decide whether disclosing these selected proof fields to its RPC is permitted. */
 export async function verifyThroughPrimusContract(configuration: VerifierConfiguration, artifact: unknown, signal?: AbortSignal) {
   const proof = attestationSchema.parse(artifact);
-  const { client } = await connectVerifier(configuration, signal);
-  try {
-    const blockNumber = await client.getBlockNumber();
-    await client.readContract({ address: configuration.address, abi: primusVerifierAbi, functionName: "verifyAttestation",
-      blockNumber, args: [{
-        ...proof, recipient: proof.recipient as Address, timestamp: BigInt(proof.timestamp),
-        attestors: proof.attestors.map(attestor => ({ ...attestor, attestorAddr: attestor.attestorAddr as Address })),
-        signatures: proof.signatures as Hex[],
-      }],
-    });
-    return { network: configuration.caip2, verifier: configuration.address, blockNumber: blockNumber.toString(), valid: true };
-  } catch (error) {
+  let failure = new VerifierError("verifier_rpc_unavailable");
+  for (const url of configuration.rpcUrls) {
     if (signal?.aborted) throw new VerifierError("verifier_cancelled");
-    const reverted = error instanceof BaseError && error.walk(cause => cause instanceof ContractFunctionRevertedError);
-    throw new VerifierError(reverted instanceof ContractFunctionRevertedError ? "verifier_proof_rejected" : "verifier_rpc_unavailable");
+    try {
+      // A provider can pass chain/code checks and still fail the larger verifier call.
+      // Recheck every fallback and pin its own block before accepting its answer.
+      const { client } = await connectVerifier({ ...configuration, rpcUrls: [url] }, signal);
+      const blockNumber = await client.getBlockNumber();
+      await client.readContract({ address: configuration.address, abi: primusVerifierAbi, functionName: "verifyAttestation",
+        blockNumber, args: [{
+          ...proof, recipient: proof.recipient as Address, timestamp: BigInt(proof.timestamp),
+          attestors: proof.attestors.map(attestor => ({ ...attestor, attestorAddr: attestor.attestorAddr as Address })),
+          signatures: proof.signatures as Hex[],
+        }],
+      });
+      return { network: configuration.caip2, verifier: configuration.address, blockNumber: blockNumber.toString(), valid: true };
+    } catch (error) {
+      if (signal?.aborted) throw new VerifierError("verifier_cancelled");
+      const reverted = error instanceof BaseError && error.walk(cause => cause instanceof ContractFunctionRevertedError);
+      // A verifier rejection is final; only provider failures permit another RPC.
+      if (reverted instanceof ContractFunctionRevertedError) throw new VerifierError("verifier_proof_rejected");
+      failure = error instanceof VerifierError ? error : new VerifierError("verifier_rpc_unavailable");
+    }
   }
+  throw failure;
 }
