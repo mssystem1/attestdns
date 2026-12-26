@@ -203,7 +203,7 @@ For each source, AttestDNS checks the original signed request metadata and selec
 
 ## Standalone agent buyer
 
-Agents can purchase through `POST /attestdns/api/verify` or the standard v2 resource at `POST https://attestdns.vercel.app/attestdns/api/marketplace/report`. Send `reportType: "website"` with a public URL for a connection report. Send the eligible JSON API address and `parsePath` or `claims` for a data report. Review the live amount, Base network, token and merchant before signing. Retrieve `GET /attestdns/api/jobs/{id}/report` as JSON or with `?format=markdown`. A wallet history session or job recovery capability also grants access to `/jobs/{id}/receipt` when an original Primus proof is available. [Live API contract](https://www.ai-pulse.tech/attestdns/api/openapi.json).
+Agents can purchase through `POST /attestdns/api/verify` or the standard v2 resource at `POST https://attestdns.vercel.app/attestdns/api/marketplace/report`. Send `targetUrl` and the report wallet address as `recipient`. For a connection report add `reportType: "website"`. For a data report use an eligible JSON API address and include `parsePath` or `claims`. Review the live amount, Base network, token and merchant before signing. Retrieve `GET /attestdns/api/jobs/{id}/report` as JSON or with `?format=markdown`. A wallet history session or job recovery capability also grants access to `/jobs/{id}/receipt` when an original Primus proof is available. [Live API contract](https://www.ai-pulse.tech/attestdns/api/openapi.json).
 
 The discoverable Base agent is `attestdns.agent`, ERC-8004 token **1242402**. The public TermiX x402 service lists the product, merchant and purchase endpoint. [TermiX registration and discovery](docs/TERMIX.md).
 
