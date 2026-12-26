@@ -27,7 +27,10 @@ const messages = {
   source_http_failed: "The source did not return a successful data response.",
   source_response_too_large: "The source response exceeds the configured size limit.",
   source_response_encoding: "The source must return an uncompressed response.",
-  source_response_type: "The source must return a supported JSON response.",
+  source_response_type: "This address did not return JSON data. Enter the provider's public data API address or try the example.",
+  source_access_unavailable: "The source denied access. Use a public data API address for this report.",
+  source_connection_failed: "AttestDNS could not connect to the source. Check the address or try again.",
+  source_no_fields: "The source has no supported data fields to select.",
   source_json_invalid: "The source response is not unambiguous UTF-8 JSON.",
   source_json_complexity: "The source JSON exceeds the configured parsing limits.",
 } as const;
@@ -41,7 +44,7 @@ export class SourcePolicyError extends Error {
   constructor(readonly code: keyof typeof messages, readonly status = 422) {
     super(messages[code]);
     this.name = "SourcePolicyError";
-    this.retryable = ["source_dns_failed", "source_timeout", "source_busy"].includes(code);
+    this.retryable = ["source_dns_failed", "source_connection_failed", "source_timeout", "source_busy"].includes(code);
   }
 }
 

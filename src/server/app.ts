@@ -10,6 +10,7 @@ import { createPurchaseRoutes } from "./purchaseRoutes.js";
 import { BasePaymentError } from "./basePayment.js";
 import { JournalError } from "./journalStore.js";
 import { WalletSessionError, type createWalletSessions } from "./walletSession.js";
+import { ProofExecutionError } from "./publicProofProtocol.js";
 
 export function createApp(options: {
   catalog?: Catalog; verify?: RequestHandler; sourcePolicy?: SourcePolicy; requestBudget?: RequestBudget;
@@ -37,6 +38,22 @@ export function createApp(options: {
   });
   app.get("/catalog", (_request, response) => response.json(catalog));
   app.get("/openapi.json", (_request, response) => response.json(openApi));
+  app.get("/.well-known/termix-agent.json", (_request, response) => {
+    const site = "https://www.ai-pulse.tech/attestdns";
+    response.json({
+      type: "https://eips.ethereum.org/EIPS/eip-8004#registration-v1",
+      name: productName,
+      description: "Creates verified data reports from public HTTPS JSON. Reports include selected values or check results, their source and observation time, and the original Primus proof. Buyers pay in native Base USDC through x402.",
+      image: "https://www.ai-pulse.tech/brand/logo.png",
+      services: [
+        { name: "web", endpoint: site + "/" },
+        { name: "OpenAPI", endpoint: site + "/api/openapi.json", version: "3.1.0" },
+      ],
+      x402Support: Boolean(options.service),
+      active: Boolean(options.service),
+      registrations: [],
+    });
+  });
   if (options.service && options.sessions) app.use(createPurchaseRoutes(options.service, options.sessions, options));
   app.post("/verify", (request, response, next) => {
     const parsed = verifyRequestSchema.safeParse(request.body);
@@ -76,6 +93,8 @@ export function createApp(options: {
   } }));
   const handleError: ErrorRequestHandler = (error: unknown, _request, response, _next) => {
     if (response.destroyed || response.headersSent) return;
+    if (error instanceof ProofExecutionError) { response.status(error.status).json({ error: { code: error.code, message: error.message,
+      requestId: response.locals.requestId, retryable: error.retryable, paymentState: "not_requested" } }); return; }
     if (error instanceof BasePaymentError || error instanceof AttestationAccessError || error instanceof AttestationConflictError ||
       error instanceof JournalError || error instanceof WalletSessionError) {
       const status = error instanceof AttestationAccessError ? error.status : error instanceof WalletSessionError ? 401 :

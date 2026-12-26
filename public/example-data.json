@@ -1,0 +1,6 @@
+{
+  "record_id": "ATTESTDNS-DEMO-001",
+  "status": "READY",
+  "records_processed": 128,
+  "service": "AttestDNS example"
+}

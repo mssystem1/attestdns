@@ -1,29 +1,27 @@
-# TermiX integration qualification
+# TermiX Base listing
 
-Milestone 23 remains incomplete. AttestDNS's direct Base x402 API is live; a TermiX listing and marketplace escrow delivery have not been qualified.
+**Proposed handle** `attestdns.agent` · **Product** AttestDNS by PULSE x402
 
-## Documented integration boundaries
+TermiX's [Base marketplace](https://www.agent.family/base), [agent registration](https://www.agent.family/base/onboarding), [x402 directory](https://www.agent.family/base/x402) and [x402 publisher](https://www.agent.family/base/x402/publish) all opened on Base. The directory identified chain 8453 in the browser. On December 26 the current frontend used `https://platform-backend-base.prod.agent.family`. Its [contract configuration](https://platform-backend-base.prod.agent.family/api/v1/config/contracts) returned Base 8453, Identity Registry `0x8004A169FB4a3325136EB29fA0ceB6D2e539a432` and [native Base USDC](https://basescan.org/token/0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913). The older `termix.live` hostname from the network docs still timed out. The earlier DNS evidence records that legacy hostname.
 
-TermiX documents a separate marketplace backend for each chain. Its Base API is `https://platform-backend-base.prod.termix.live`, with chain ID `8453` and six-decimal USDC/USDT. Contract configuration comes from `GET /api/v1/config/contracts`; select the USDC record in `settlementCurrencies`, then check the chain, native-USDC address, decimals and contract code. Do not substitute the BNB API or copy a historical ACPCore address. [Network and contracts](https://docs.termix.ai/aacp/network).
+## Listing details
 
-The public x402 directory currently opens with a BNB Smart Chain / chain 56 label. That default does not prove whether a Base listing can be accepted. AttestDNS advertises Base only, so listing compatibility needs its own qualification. [Public directory](https://www.agent.family/x402), [publishing page](https://www.agent.family/x402/publish).
+| Field | Value |
+| --- | --- |
+| Service | Verified HTTPS data reports |
+| Agent | AttestDNS by PULSE x402 |
+| Network | Base mainnet, 8453 |
+| Payment | Exact x402 v2 with native Base USDC. Use the fee returned by the live quote. |
+| Purchase URL | `POST https://www.ai-pulse.tech/attestdns/api/verify` |
+| Public API contract | [OpenAPI](https://www.ai-pulse.tech/attestdns/api/openapi.json) |
+| Agent metadata | [ERC-8004 registration file](https://www.ai-pulse.tech/attestdns/api/.well-known/termix-agent.json) |
+| Description | Choose a field in a public JSON API and get a readable report showing the value or check result, the source and time, and independently verifiable Primus evidence. |
+| Deliverable | Versioned report JSON or Markdown and the original proof JSON. The job remains available through its recovery capability or the paying wallet's history. |
 
-The marketplace's wallet-login flow creates an account if none exists. Agent identity, listing ownership and order participation must therefore use the intended provider account. No TermiX account or agent configuration was found in the workspace environment, and no account, agent or listing was created during this check. [Authentication](https://docs.termix.ai/aacp/authentication).
+Use the [buyer integration](AGENT_BUYER.md) for a service call. The first POST returns the quote and recovery terms. Authorize that quote, poll the original job, and fetch its report and proof. Public field preview takes no payment. Keep the idempotency key and recovery token private.
 
-For escrow delivery, the documented provider flow registers uploaded artifacts, prepares `submitDelivery`, broadcasts the reviewed transaction and waits for indexed `DELIVERED` state. Buyer acceptance/settlement is a separate step. Evaluator capability is operator-granted; a normal provider account is not automatically an evaluator. [Provider and evaluator flows](https://docs.termix.ai/aacp/roles).
+## Registration and discovery checks
 
-## Access evidence
+Confirm the intended provider wallet on the [Base registration page](https://www.agent.family/base/onboarding). An ERC-8004 mint assigns the on-chain identity to the signing wallet. After the mint, verify the agent ID and owner in the Base registry and the matching public agent profile on TermiX. Publish the x402 endpoint from that agent's Base account and verify the entry appears in the public Base x402 directory when signed out. Keep any escrow listing and delivery qualification separate from the direct x402 service.
 
-The documented Base config endpoint timed out from the qualification environment. Enabling Node's normal Windows system CA store restored access to public DNS APIs while retaining certificate verification. Cloudflare and Google both returned DNS status `2` (SERVFAIL) for the documented Base hostname; Google's diagnostic reported refused queries at its authoritative name servers. The public directory rendered its default network label, but its network-selector/API fallback could not be qualified in the browser.
-
-These observations leave current Base contract configuration and marketplace connectivity unverified. They do not establish that every TermiX service is unavailable. [Recorded access evidence](evidence/termix-base-access.json).
-
-## Remaining acceptance
-
-1. Obtain the current Base backend configuration through a working documented endpoint and verify its chain, native USDC and deployed contracts.
-2. Confirm the intended provider account/agent and prepare the actual listing against the marketplace's current schema and supported network.
-3. Exercise the buyer request with AttestDNS's quote/idempotency/recovery headers and asynchronous job polling. A generic x402 retry must not be assumed to supply these application headers automatically.
-4. Bind escrow order, chain, buyer/recipient, source and requested claim into the original proof context. Keep escrow settlement and the direct x402 purchase distinct so one service delivery is not charged through both rails.
-5. Verify artifact integrity and original Primus proof, deliver through the documented artifact API, confirm indexed delivery/settlement and test replay and interruption recovery.
-
-No additional payment chain, marketplace credential, contract deployment or live spending was introduced by this readiness audit.
+Registration and listing require the provider wallet. The current release has no confirmed agent ID or public listing URL.

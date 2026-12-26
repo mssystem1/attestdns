@@ -12,6 +12,20 @@ const jsonPathSchema = z.string().min(1).max(512).regex(
   "Use an absolute field path with named properties and bounded array indexes",
 );
 
+export const sourcePreviewSchema = z.object({
+  checkedAt: z.string().datetime(),
+  sourceUrl: z.string().url(),
+  verified: z.literal(false),
+  fields: z.array(z.object({
+    path: jsonPathSchema,
+    label: z.string().min(1).max(512),
+    type: z.enum(["text", "number", "boolean", "null"]),
+    numeric: z.boolean(),
+  }).strict()).max(60),
+}).strict();
+export type SourcePreview = z.infer<typeof sourcePreviewSchema>;
+export type SourceField = SourcePreview["fields"][number];
+
 export const claimSchema = z.object({
   name: z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/),
   path: jsonPathSchema,

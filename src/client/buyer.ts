@@ -9,6 +9,7 @@ import { BuyerError, buyerApiBase, buyerProtocolSchema, buyerReceiptSchema, nati
   usdcAtomic, type BuyerQuote, type BuyerReceipt, type BuyerState } from "./contracts.js";
 import type { BuyerJournal } from "./journal.js";
 import { defaultBuyerRpcs, verifyBuyerReceipt, type BuyerVerification } from "./verifyReceipt.js";
+import { verificationReport, type VerificationReport } from "../shared/report.js";
 
 export type BuyerSigner = ConstructorParameters<typeof ExactEvmScheme>[0];
 export interface BuyerOptions {
@@ -16,7 +17,7 @@ export interface BuyerOptions {
   rpcUrls?: readonly string[]; timeoutMs?: number; requestTimeoutMs?: number; pollMs?: number;
   onStage?: (jobId: string, stage: string) => void;
 }
-export interface BuyerResult { receipt: BuyerReceipt; verification: BuyerVerification }
+export interface BuyerResult { receipt: BuyerReceipt; verification: BuyerVerification; report: VerificationReport }
 const token = () => randomBytes(32).toString("base64url");
 const quoteBodySchema = buyerProtocolSchema.extend({
   quote: z.object({ id: z.string().regex(/^attq_[a-f0-9]{32}$/), jobId: z.string().regex(/^att_[a-f0-9]{32}$/),
@@ -107,7 +108,10 @@ export function createBuyerClient(options: BuyerOptions, dependencies: {
   }
   async function run(state: BuyerState): Promise<BuyerResult> {
     validateIdentity(state);
-    if (state.phase === "completed" && state.receipt) return { receipt: state.receipt, verification: await verify(state, state.receipt) };
+    if (state.phase === "completed" && state.receipt) {
+      const verification = await verify(state, state.receipt);
+      return { receipt: state.receipt, verification, report: verificationReport(state.receipt) };
+    }
     if (state.phase === "terminal") throw new BuyerError("buyer_job_failed");
     if (state.phase === "signing" && !state.authorizationNonce) throw new BuyerError("buyer_authorization_uncertain");
     if (!state.quote) state = await save({ ...state, quote: await quote(state) });
@@ -167,7 +171,7 @@ export function createBuyerClient(options: BuyerOptions, dependencies: {
             if (!parsed.success) throw new BuyerError("buyer_receipt_invalid");
             const verification = await verify(state, parsed.data);
             await save({ ...state, phase: "completed", receipt: parsed.data, paymentHeader: undefined });
-            return { receipt: parsed.data, verification };
+            return { receipt: parsed.data, verification, report: verificationReport(parsed.data) };
           }
           // Resume also recovers proof work abandoned by a dead server worker.
           // The server's lease makes this a no-op while its original worker is live.

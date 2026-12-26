@@ -9,6 +9,7 @@ import { createCdpAuthorizationVerifier } from "./cdpAuthorizationVerifier.js";
 import { createBaseSettlement } from "./baseSettlement.js";
 import { createWalletSessions } from "./walletSession.js";
 import { probeBasePaymentProvider } from "./paymentReadiness.js";
+import { createSourceInspector } from "./sourcePreview.js";
 
 export async function createRuntime(configuration = readConfiguration(), options: { background?: (work: Promise<unknown>) => void } = {}) {
   if (!configuration.primus || !configuration.basePayment || !configuration.storage || !configuration.verifiers.some(item => item.network === "base")) return createApp();
@@ -18,7 +19,7 @@ export async function createRuntime(configuration = readConfiguration(), options
   await store.stats();
   const sourcePolicy = new SourcePolicy();
   const engine = createPublicProofEngine({ credentials: configuration.primus, verifiers: configuration.verifiers, sourcePolicy });
-  const service = createAttestationService({ store, engine, sourcePolicy, payment: configuration.basePayment,
+  const service = createAttestationService({ store, engine, sourcePolicy, inspectSource: createSourceInspector(), payment: configuration.basePayment,
     verifyPayment: createCdpAuthorizationVerifier(configuration.basePayment), settlement: createBaseSettlement(configuration.basePayment) });
   const sessions = createWalletSessions(store, configuration.basePayment.publicOrigin);
   return createApp({ service, sessions, sourcePolicy, ...options, origin: configuration.basePayment.publicOrigin, catalog: {

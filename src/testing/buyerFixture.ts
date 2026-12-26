@@ -62,7 +62,7 @@ export async function buyerFixture(context: TestContext, options: { hold?: boole
   const store = createMemoryJournal();
   const paymentResult = () => ({ success: true as const, network: "eip155:8453", payer: account.address,
     transaction: ("0x" + "a".repeat(64)) as Hex, amount: "10000", blockNumber: "100" });
-  const service = createAttestationService({ store, sourcePolicy: policy, payment: fixturePaymentConfiguration,
+  const service = createAttestationService({ inspectSource: async () => ({checkedAt: new Date().toISOString(), sourceUrl: "https://example.com", verified: false as const, fields: [{path:"$.status", label:"Status", type:"text" as const, numeric:false}]}), store, sourcePolicy: policy, payment: fixturePaymentConfiguration,
     verifyPayment: async () => ({ isValid: true, payer: account.address }),
     engine: { execute: async (request, execution) => {
       counts.proofs++; if (options.hold && counts.proofs === 1) await new Promise<void>(resolve => { release = resolve; });

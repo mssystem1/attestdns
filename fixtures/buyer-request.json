@@ -1,5 +1,5 @@
 {
-  "targetUrl": "https://raw.githack.com/mssystem1/attestdns/main/fixtures/public-source.json",
+  "targetUrl": "https://www.ai-pulse.tech/attestdns/example-data.json",
   "claims": [
     { "name": "status", "path": "$.status", "operation": "equals", "value": "READY" }
   ]

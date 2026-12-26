@@ -1,5 +1,9 @@
 # AttestDNS by PULSE x402
 
+AttestDNS turns data from a public HTTPS API into a readable report backed by a Primus proof. Start with the [public app](https://ai-pulse.tech/attestdns/) and its working example. Preview the available fields for free, pick a value or condition, and review the Base USDC fee. The completed report contains the findings, source address, observation time and proof. Open completed reports again from wallet history or download the report and original proof separately.
+
+Agents can preview fields at `POST /attestdns/api/source/preview`, purchase through x402, and fetch `GET /attestdns/api/jobs/{id}/report` as JSON or with `?format=markdown`. The original receipt remains at `/jobs/{id}/receipt`. Both use the same wallet history session or job recovery capability. See the [live API contract](https://www.ai-pulse.tech/attestdns/api/openapi.json), [agent buyer](docs/AGENT_BUYER.md) and [Base listing details](docs/TERMIX.md).
+
 AttestDNS is the approved HTTPS attestation product powered by PULSE wallet/funding and x402 payments with Primus zkTLS. Submit a public HTTPS endpoint or a registered template, choose the field or condition to prove, review the disclosure and fee, and receive a verifiable receipt in the connected wallet's history.
 
 The user selected AttestDNS as the product name. Product source lives in `apps/attestdns`, alongside `apps/thesisstamp`. The separate public GitHub repository supports Primus team assessment and carries the product and its integration contract. Implemented milestone evidence is maintained in [the 24-milestone plan](docs/MILESTONES.md).

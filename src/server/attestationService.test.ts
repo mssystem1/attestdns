@@ -9,7 +9,7 @@ import { verifyRequestSchema, jobSchema } from "../shared/contracts.js";
 import { fixturePaymentConfiguration } from "../testing/basePaymentFixture.js";
 import { createAttestationService, AttestationAccessError, AttestationConflictError } from "./attestationService.js";
 import { capability, createMemoryJournal } from "./journalStore.js";
-import { SourcePolicy } from "./sourcePolicy.js";
+import { SourcePolicy, SourcePolicyError } from "./sourcePolicy.js";
 import type { PublicProofEngine, VerifiedPublicProof } from "./publicProofEngine.js";
 import type { CheckedSettlement } from "./baseSettlement.js";
 import { once } from "node:events";
@@ -25,7 +25,7 @@ async function fixture(options: { loseResponse?: boolean; failProof?: boolean } 
   const policy = new SourcePolicy({ resolve: async () => ({ addresses: [{ address: "8.8.8.8", family: 4, ttl: 30 }], dnssec: "insecure" }) });
   const checked: CheckedSettlement = { success: true, network: "eip155:8453", payer: account.address.toLowerCase(),
     amount: "10000", transaction: "0x" + "a".repeat(64) as `0x${string}`, blockNumber: "73353420" };
-  const dependencies = { store, payment: fixturePaymentConfiguration, sourcePolicy: policy,
+  const dependencies = { inspectSource: async () => ({checkedAt: new Date().toISOString(), sourceUrl: "https://example.com", verified: false as const, fields: [{path:"$.status", label:"Status", type:"text" as const, numeric:false}]}), store, payment: fixturePaymentConfiguration, sourcePolicy: policy,
     verifyPayment: async () => { authorizations++; return { isValid: true, payer: account.address }; },
     engine: { execute: async (_input, execution) => {
       proofs++; assert.equal(execution.verifiedOwner, account.address.toLowerCase());
@@ -134,4 +134,10 @@ test("public HTTP purchase, private receipt, wallet history and CORS enforce the
   const history = await (await fetch(origin + "/history", { headers: { Authorization: "Bearer " + session.token } })).json();
   assert.equal(history.jobs[0].id, f.quote.jobId);
   assert.equal(JSON.stringify(history).includes("paymentPayload"), false);
+});
+
+test("unsupported sources never receive payment terms or start paid work", async () => {
+ const f = await fixture(); const service = createAttestationService({...f.dependencies, inspectSource:async()=>{throw new SourcePolicyError("source_response_type",422);}});
+ await assert.rejects(service.request(f.request,{idempotencyKey:capability(),recoveryToken:capability()}), error=>error instanceof SourcePolicyError && error.code==="source_response_type");
+ assert.deepEqual(f.counts(), {proofs:0,settlements:0,authorizations:0});
 });

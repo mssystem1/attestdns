@@ -8,11 +8,12 @@ import { createBuyerClient } from "./buyer.js";
 import { createFileBuyerJournal } from "./journal.js";
 import { BuyerError } from "./contracts.js";
 import { verifyRequestSchema } from "../shared/contracts.js";
+import { reportMarkdown } from "../shared/report.js";
 
 const help = `AttestDNS buyer (Node 22)
   npm run buyer -- --request request.json --journal .pulse/buyer.json --spend
   npm run buyer -- --journal .pulse/buyer.json --resume
-Options: --env-file FILE, --output FILE, --max-usdc PRICE, --api-base HTTPS_URL, --pay-to ADDRESS
+Options: --env-file FILE, --output FILE, --report-output FILE, --max-usdc PRICE, --api-base HTTPS_URL, --pay-to ADDRESS
 Buyer environment: BUYER_EVM_PRIVATE_KEY, ATTESTDNS_BUYER_PAY_TO_ADDRESS,
   ATTESTDNS_BUYER_MAX_PRICE_USDC (default 0.05), ATTESTDNS_BUYER_API_BASE_URL,
   BASE_RPC_URL, BASE_RPC_FALLBACK_URL.
@@ -24,7 +25,7 @@ const buyerNames = ["BUYER_EVM_PRIVATE_KEY", "ATTESTDNS_BUYER_PAY_TO_ADDRESS", "
 export async function runBuyerCli(args = process.argv.slice(2), environment = process.env) {
   if (args.includes("--help")) { console.log(help); return; }
   const options = new Map<string, string>(); const flags = new Set<string>();
-  const values = new Set(["--request", "--journal", "--env-file", "--output", "--max-usdc", "--api-base", "--pay-to"]);
+  const values = new Set(["--request", "--journal", "--env-file", "--output", "--report-output", "--max-usdc", "--api-base", "--pay-to"]);
   for (let index = 0; index < args.length; index++) {
     const key = args[index]!;
     if (values.has(key) && args[index + 1] && !args[index + 1]!.startsWith("--") && !options.has(key)) options.set(key, args[++index]!);
@@ -59,6 +60,11 @@ export async function runBuyerCli(args = process.argv.slice(2), environment = pr
     recipient: signer!.address, ...JSON.parse(await readFile(resolve(options.get("--request")!), "utf8")),
   }));
   if (options.has("--output")) await writeFile(resolve(options.get("--output")!), JSON.stringify(result.receipt, null, 2), { flag: "wx", mode: 0o600 });
+  if (options.has("--report-output")) {
+    const file = resolve(options.get("--report-output")!);
+    const contents = file.toLowerCase().endsWith(".json") ? JSON.stringify(result.report, null, 2) : reportMarkdown(result.report);
+    await writeFile(file, contents, { flag: "wx", mode: 0o600 });
+  }
   console.log(JSON.stringify({ jobId: result.receipt.id, status: "completed", feeUSDC: formatUnits(BigInt(result.receipt.payment.amount), 6),
     paymentTransaction: result.receipt.payment.transaction, sdkSignatureValid: result.verification.sdkSignatureValid,
     paymentVerified: result.verification.paymentVerified, verifier: result.verification.verification.verifier,

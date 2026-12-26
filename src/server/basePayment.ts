@@ -65,7 +65,7 @@ export function createBasePaymentQuote(configuration: BasePaymentConfiguration, 
   });
   return Object.freeze({ id: "attq_" + randomBytes(16).toString("hex"), idempotencyKey, requestHash: source.requestHash,
     recipient: source.recipient, createdAt: now, expiresAt: now + configuration.maxTimeoutSeconds * 1000,
-    resource: Object.freeze({ url: configuration.publicOrigin + "/attestdns/api/verify", description: "AttestDNS HTTPS attestation", mimeType: "application/json" }),
+    resource: Object.freeze({ url: configuration.publicOrigin + "/attestdns/api/verify", description: "AttestDNS verified data report with Primus proof", mimeType: "application/json" }),
     requirements });
 }
 

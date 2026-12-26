@@ -4,6 +4,7 @@ import { verifyRequestSchema, walletAddressSchema } from "../shared/contracts.js
 import type { AttestationService } from "./attestationService.js";
 import type { createWalletSessions } from "./walletSession.js";
 import { RequestBudget } from "./requestBudget.js";
+import { verificationReport, reportMarkdown } from "../shared/report.js";
 
 const challengeSchema = z.object({ wallet: walletAddressSchema }).strict();
 const sessionSchema = z.object({ wallet: walletAddressSchema, nonce: z.string().max(100), signature: z.string().max(8194) }).strict();
@@ -54,6 +55,11 @@ export function createPurchaseRoutes(service: AttestationService, sessions: Sess
     background(result.run()); response.setHeader("Retry-After", "2");
     return response.status(202).json({ job: result.job, statusUrl: result.job.pollUrl, recoveryToken: result.recoveryToken });
   }));
+  routes.post("/source/preview", asyncRoute(async (request, response) => {
+    const parsed = z.object({ targetUrl: z.string().min(1).max(2048) }).strict().safeParse(request.body);
+    if (!parsed.success) return fail(response, 400, "invalid_request", "Enter a valid HTTPS data address.");
+    return response.json(await service.preview(parsed.data.targetUrl));
+  }));
   routes.post("/auth/challenge", asyncRoute(async (request, response) => {
     const parsed = challengeSchema.safeParse(request.body); if (!parsed.success) return fail(response, 400, "invalid_wallet", "Provide the connected wallet address.");
     return response.json(await sessions.challenge(parsed.data.wallet));
@@ -77,6 +83,14 @@ export function createPurchaseRoutes(service: AttestationService, sessions: Sess
     response.setHeader("PAYMENT-RESPONSE", result.paymentResponseHeader); return response.json(result);
   });
   routes.get("/jobs/:id/receipt", receipt); routes.get("/receipts/:id", receipt);
+  routes.get("/jobs/:id/report", asyncRoute(async (request, response) => {
+    const owner = await access(request);
+    const original = await service.receipt(request.params.id!, owner);
+    if (!original) return response.status(202).json({ job: await service.job(request.params.id!, owner) });
+    const report = verificationReport(original);
+    if (request.query.format === "markdown") return response.type("text/markdown").send(reportMarkdown(report));
+    return response.json(report);
+  }));
   routes.post("/jobs/:id/resume", asyncRoute(async (request, response) => {
     const result = await service.resume(request.params.id!, await access(request)); background(result.run());
     response.setHeader("Retry-After", "2"); return response.status(202).json({ job: result.job });

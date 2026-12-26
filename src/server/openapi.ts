@@ -1,7 +1,7 @@
 import { z } from "zod";
 import {
   apiErrorSchema, apiVersion, catalogSchema, jobSchema, paymentOptionSchema,
-  productName, verifyRequestSchema,
+  productName, sourcePreviewSchema, verifyRequestSchema,
 } from "../shared/contracts.js";
 
 function json(schema: object) {
@@ -38,8 +38,18 @@ export const openApi = {
       operationId: "catalog", summary: "Read supported source templates and qualified rails",
       responses: { "200": { description: "Current capabilities", ...json({ $ref: "#/components/schemas/Catalog" }) } },
     } },
+    "/source/preview": { post: {
+      operationId: "previewSource", summary: "List available fields without requesting payment",
+      requestBody: { required: true, ...json({ type: "object", required: ["targetUrl"], additionalProperties: false,
+        properties: { targetUrl: { type: "string", maxLength: 2048 } } }) },
+      responses: {
+        "200": { description: "Field names and types from a free source check", ...json(schemaJson(sourcePreviewSchema)) },
+        "422": failure("The source does not provide usable public JSON data"),
+        "502": failure("The source could not be reached or validated"),
+      },
+    } },
     "/verify": { post: {
-      operationId: "verify", summary: "Review and purchase an HTTPS claim",
+      operationId: "verify", summary: "Review and purchase a verified data report",
       description: "Choose targetUrl or templateId. Provide claims or parsePath. POST needs a registered read-only source. Reuse the idempotency key and exact request when authorizing or recovering a purchase. Source validation occurs before a quote and before execution.",
       parameters: [
         { name: "Idempotency-Key", in: "header", required: true, schema: { type: "string", minLength: 16, maxLength: 128 } },
@@ -50,7 +60,7 @@ export const openApi = {
       requestBody: { required: true, ...json({ $ref: "#/components/schemas/VerifyRequest" }) },
       responses: {
         "200": { description: "Saved completed receipt with original attestation", headers: { "PAYMENT-RESPONSE": { schema: { type: "string" } } } },
-        "202": { description: "Durable job in progress. Poll with its recovery capability.", headers: { "Retry-After": { schema: { type: "integer", minimum: 1 } } }, ...json({ type: "object", required: ["job", "statusUrl", "recoveryToken"], properties: { job: { $ref: "#/components/schemas/Job" }, statusUrl: { type: "string" }, recoveryToken: { type: "string" } } }) },
+        "202": { description: "Durable job in progress. Poll with its recovery capability, then fetch the report and original proof.", headers: { "Retry-After": { schema: { type: "integer", minimum: 1 } } }, ...json({ type: "object", required: ["job", "statusUrl", "recoveryToken"], properties: { job: { $ref: "#/components/schemas/Job" }, statusUrl: { type: "string" }, recoveryToken: { type: "string" } } }) },
         "400": failure("Invalid source or claim input"),
         "402": { description: "Reviewed x402 v2 terms. PAYMENT-SIGNATURE authorizes payment.", headers: { "PAYMENT-REQUIRED": { schema: { type: "string" } }, "ATTESTDNS-QUOTE": { schema: { type: "string" } } }, ...json({ type: "object", required: ["x402Version", "accepts", "resource", "quote"], properties: { x402Version: { const: 2 }, resource: { type: "object", required: ["url"], properties: { url: { type: "string", format: "uri" } } }, accepts: { type: "array", minItems: 1, items: { $ref: "#/components/schemas/PaymentOption" } }, quote: { type: "object", required: ["id", "expiresAt", "requestHash"], properties: { id: { type: "string" }, expiresAt: { type: "string", format: "date-time" }, requestHash: { type: "string" } } } } }) },
         "409": failure("Expired, changed or conflicting request"),
@@ -72,6 +82,21 @@ export const openApi = {
       parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }], responses: { "202": { description: "Same durable job queued or already complete" }, "404": failure("Job unavailable to this caller") } } },
     "/jobs/{id}/receipt": { get: { operationId: "jobReceipt", summary: "Download the original settled receipt", security: [{ walletSession: [] }, { jobRecovery: [] }],
       parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }], responses: { "200": { description: "Original proof and confirmed payment", headers: { "PAYMENT-RESPONSE": { schema: { type: "string" } } } }, "202": { description: "Current pending job" }, "404": failure("Receipt unavailable to this caller") } } },
+    "/jobs/{id}/report": { get: {
+      operationId: "jobReport", summary: "Read the findings of a completed verification",
+      security: [{ walletSession: [] }, { jobRecovery: [] }],
+      parameters: [
+        { name: "id", in: "path", required: true, schema: { type: "string", pattern: "^att_[a-f0-9]{32}$" } },
+        { name: "format", in: "query", schema: { type: "string", enum: ["json", "markdown"], default: "json" } },
+      ],
+      responses: { "200": { description: "Verified findings, source, observation time and original proof reference", content: {
+        "application/json": { schema: { type: "object", required: ["reportVersion", "sourceUrl", "observedAt", "status", "summary", "findings", "evidence"],
+          properties: { reportVersion: { const: "1.0.0" }, sourceUrl: { type: "string" }, observedAt: { type: "string", format: "date-time" },
+            status: { const: "verified" }, summary: { type: "string" }, findings: { type: "array", items: { type: "object" } },
+            evidence: { type: "object", required: ["requestHash", "verification", "payment", "receiptPath"] } } } },
+        "text/markdown": { schema: { type: "string" } },
+      } }, "202": { description: "Current job status" }, "404": failure("Report unavailable to this caller") },
+    } },
     "/stats": { get: { operationId: "publicStats", summary: "Read aggregate completed purchases", responses: { "200": { description: "Genuine counts of completed attestations, paying wallets and source hosts" }, "503": failure("Aggregate store unavailable") } } },
     "/receipts/{id}": { get: {
       operationId: "receipt", summary: "Recover job or receipt owned by the authenticated wallet",

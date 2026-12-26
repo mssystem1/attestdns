@@ -12,7 +12,8 @@ export interface Review { request: VerifyRequest; idempotencyKey: string; recove
 export const usdc = (atomic: string) => { const value = BigInt(atomic); const fraction = (value % 1_000_000n).toString().padStart(6, "0").replace(/0+$/, ""); return (value / 1_000_000n).toString() + (fraction ? "." + fraction : ""); };
 export function freshToken() { return btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); }
 export async function jsonRequest(path: string, init: RequestInit = {}) {
-  const response = await fetch(apiBase + path, { ...init, cache: "no-store", credentials: "omit", headers: { Accept: "application/json", ...init.headers }, signal: init.signal ?? AbortSignal.timeout(20_000) });
+  const signal = init.signal ? AbortSignal.any([init.signal, AbortSignal.timeout(20_000)]) : AbortSignal.timeout(20_000);
+  const response = await fetch(apiBase + path, { ...init, cache: "no-store", credentials: "omit", headers: { Accept: "application/json", ...init.headers }, signal });
   const data = await response.json().catch(() => ({}));
   if (!response.ok && response.status !== 402) throw new Error(typeof data.error?.message === "string" ? data.error.message : "AttestDNS is unavailable. Retry the same job.");
   return { response, data };

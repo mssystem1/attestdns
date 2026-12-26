@@ -41,6 +41,8 @@ npm run buyer -- --journal .pulse/example-buyer.json --resume
 
 Default output contains the job ID, fee, payment transaction and independent verification result. Receipt fields are written only when `--output` is supplied, and an existing output file is never overwritten. The journal contains private capabilities and may temporarily contain a signed payment authorization; it must not be published.
 
+Add `--report-output .pulse/report.md` to download the findings and their evidence references, or choose a `.json` filename for structured findings. The library returns `report` beside the independently checked `receipt` and `verification`. A direct API buyer can use `GET /attestdns/api/jobs/{id}/report` with the original recovery capability. The report is derived from the same saved receipt, including after a restart.
+
 ## Library interface
 
 Product source is under `apps/attestdns/src/client` inside PULSE and `src/client` in the standalone checkout.

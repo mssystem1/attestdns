@@ -1,7 +1,8 @@
 import { randomBytes } from "node:crypto";
 import { encodePaymentResponseHeader } from "@x402/core/http";
 import type { Hex } from "viem";
-import type { VerifyRequest } from "../shared/contracts.js";
+import { requestedClaims, verifyRequestSchema, type VerifyRequest } from "../shared/contracts.js";
+import type { InspectSource } from "./sourcePreview.js";
 import { basePaymentChallenge, createBasePaymentQuote, verifyBasePayment, BasePaymentError, type BasePaymentQuote, type BasePaymentVerification, type VerifyBaseAuthorization } from "./basePayment.js";
 import type { BasePaymentConfiguration } from "./paymentConfig.js";
 import type { PublicProofEngine, VerifiedPublicProof } from "./publicProofEngine.js";
@@ -20,7 +21,7 @@ export interface AttestationJob {
   settlement?: CheckedSettlement; transaction?: Hex; settlementFromBlock?: string;
   error?: { code: string; message: string; retryable: boolean };
 }
-interface QuoteRecord { quote: BasePaymentQuote; recoveryDigest: string; jobId: string }
+interface QuoteRecord { quote: BasePaymentQuote; recoveryDigest: string; jobId: string; preflightChecked?: true }
 export class AttestationAccessError extends Error {
   constructor(readonly status = 404) { super("This job is unavailable to the current wallet or recovery token."); this.name = "AttestationAccessError"; }
 }
@@ -32,6 +33,7 @@ const tokenPattern = /^[A-Za-z0-9_-]{43}$/;
 
 export function createAttestationService(options: {
   store: JournalStore; payment: BasePaymentConfiguration; verifyPayment: VerifyBaseAuthorization;
+  inspectSource: InspectSource;
   settlement: SettlementAdapter; engine: PublicProofEngine; sourcePolicy?: SourcePolicy; now?: () => number;
 }) {
   const { store } = options; const now = options.now ?? Date.now;
@@ -115,6 +117,10 @@ export function createAttestationService(options: {
     } finally { if (controllers.get(id) === controller) controllers.delete(id); }
   }
   return {
+    async preview(targetUrl: string) {
+      const request = verifyRequestSchema.parse({ targetUrl, parsePath: "$", recipient: "0x1111111111111111111111111111111111111111" });
+      return options.inspectSource(await policy.prepare(request));
+    },
     async request(request: VerifyRequest, input: { idempotencyKey?: string; recoveryToken?: string; quoteId?: string; paymentHeader?: string }) {
       const idem = input.idempotencyKey ?? capability();
       const recovery = input.recoveryToken ?? capability();
@@ -129,13 +135,22 @@ export function createAttestationService(options: {
           return { status: 202 as const, job: summary(existing), recoveryToken: recovery, run: () => run(existing.id) };
         }
       }
-      const source = await policy.prepare(request);
+      let source = await policy.prepare(request);
       if (record && record.quote.requestHash !== source.requestHash) throw new BasePaymentError("payment_request_changed");
       if (record && input.quoteId && input.quoteId !== record.quote.id) throw new BasePaymentError("payment_quote_invalid");
       if (record && record.quote.expiresAt <= now()) throw new BasePaymentError("payment_quote_expired");
       if (!record && input.paymentHeader) throw new BasePaymentError("payment_quote_invalid");
+      if (!record?.preflightChecked) {
+        await options.inspectSource(source, requestedClaims(request));
+        // The free source read can outlive a short DNS TTL. Refresh before signing a quote.
+        if (source.destinationExpiresAt <= now()) {
+          const fresh = await policy.prepare(request);
+          if (fresh.requestHash !== source.requestHash) throw new BasePaymentError("payment_request_changed");
+          source = fresh;
+        }
+      }
       if (!record) {
-        record = { quote: createBasePaymentQuote(options.payment, source, idem, now()), recoveryDigest: digest(recovery), jobId: "att_" + randomBytes(16).toString("hex") };
+        record = { quote: createBasePaymentQuote(options.payment, source, idem, now()), recoveryDigest: digest(recovery), jobId: "att_" + randomBytes(16).toString("hex"), preflightChecked: true };
         if (!await store.create(quoteKey(idem), record, 900)) {
           const old = await store.get<QuoteRecord>(quoteKey(idem));
           if (!old || old.recoveryDigest !== record.recoveryDigest || old.quote.requestHash !== source.requestHash) throw new AttestationConflictError();
