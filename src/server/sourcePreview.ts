@@ -2,7 +2,7 @@ import { request } from "node:https";
 import { isIP } from "node:net";
 import type { IncomingMessage } from "node:http";
 import type { TLSSocket } from "node:tls";
-import { sourcePreviewSchema, websiteCheckSchema, type Claim, type SourceCheck, type SourceField, type SourcePreview, type WebsiteCheck } from "../shared/contracts.js";
+import { sourcePreviewSchema, websiteCheckSchema, type Claim, type SourceField, type SourcePreview, type WebsiteCheck } from "../shared/contracts.js";
 import { fieldLabel } from "../shared/report.js";
 import { HttpResponseGuard, defaultHttpResponseLimits } from "./httpResponseGuard.js";
 import { ProofExecutionError } from "./publicProofProtocol.js";
@@ -10,7 +10,7 @@ import { canonicalSourceUrl, SourcePolicyError, type PreparedSource } from "./so
 import { validateSelectedClaimTypes } from "./selectedClaimTypes.js";
 
 export type InspectSource = (source: PreparedSource, claims?: readonly Claim[]) => Promise<SourcePreview>;
-export type CheckSource = (source: PreparedSource) => Promise<SourceCheck>;
+export type ObserveWebsite = (source: PreparedSource) => Promise<WebsiteCheck>;
 
 export function previewRequestOptions(source: PreparedSource, signal: AbortSignal) {
   const address = source.addresses.find(item => item.family === 4) ?? source.addresses[0];
@@ -43,10 +43,12 @@ function describeConnection(source: PreparedSource, response: IncomingMessage): 
       try { redirectHost = canonicalSourceUrl(new URL(location, source.url).href).hostname; } catch { /* Unsupported destination. */ }
     }
   }
-  const expiry = Date.parse(socket.getPeerCertificate().valid_to ?? "");
+  const certificate = socket.getPeerCertificate();
+  const expiry = Date.parse(certificate.valid_to ?? "");
   return websiteCheckSchema.parse({ url: source.url, hostname: source.hostname, checkedAt: new Date().toISOString(),
     status, responseType, dnssec: source.dnssec, tlsProtocol: socket.getProtocol() ?? undefined,
-    certificateExpiresAt: Number.isFinite(expiry) ? new Date(expiry).toISOString() : undefined, redirectHost });
+    certificateExpiresAt: Number.isFinite(expiry) ? new Date(expiry).toISOString() : undefined,
+    certificateFingerprint: certificate.fingerprint256, redirectHost });
 }
 
 interface InspectedResponse {
@@ -55,7 +57,7 @@ interface InspectedResponse {
   refusal?: SourcePolicyError;
 }
 
-function readResponse(source: PreparedSource, signal: AbortSignal): Promise<InspectedResponse> {
+function readResponse(source: PreparedSource, signal: AbortSignal, headersOnly: boolean): Promise<InspectedResponse> {
   return new Promise((resolve, reject) => {
     const call = request(new URL(source.url), previewRequestOptions(source, signal), response => {
       const fail = (error: SourcePolicyError) => {
@@ -66,6 +68,12 @@ function readResponse(source: PreparedSource, signal: AbortSignal): Promise<Insp
       let website: WebsiteCheck;
       try { website = describeConnection(source, response); } catch (error) {
         reject(error); response.destroy(); call.destroy(); return;
+      }
+      if (headersOnly) {
+        resolve({ website });
+        response.destroy();
+        call.destroy();
+        return;
       }
       const decline = (code: SourcePolicyError["code"]) => {
         resolve({ website, refusal: new SourcePolicyError(code, 422) });
@@ -123,10 +131,10 @@ function listFields(body: unknown): SourceField[] {
 }
 
 /** Free application preflight. The later Primus response must pass its own guard. */
-export function createSourceInspector(): InspectSource & { check: CheckSource } {
+export function createSourceInspector(): InspectSource & { observe: ObserveWebsite } {
   let active = 0;
   const activeSources = new Map<string, number>();
-  async function inspect(source: PreparedSource, claims?: readonly Claim[]) {
+  async function inspect(source: PreparedSource, claims?: readonly Claim[], headersOnly = false) {
     if (source.method !== "GET" || source.templateId || source.profileId || source.credentialRef) {
       throw new ProofExecutionError("proof_source_flow_required");
     }
@@ -136,7 +144,7 @@ export function createSourceInspector(): InspectSource & { check: CheckSource } 
     activeSources.set(source.hostname, count + 1);
     const signal = AbortSignal.timeout(8000);
     try {
-      const response = await readResponse(source, signal);
+      const response = await readResponse(source, signal, headersOnly);
       if (!response.bytes) return { website: response.website, refusal: response.refusal };
       const bytes = response.bytes;
       const guard = new HttpResponseGuard();
@@ -170,9 +178,6 @@ export function createSourceInspector(): InspectSource & { check: CheckSource } 
     if (!result.preview) throw result.refusal ?? new SourcePolicyError("source_response_invalid", 502);
     return result.preview;
   };
-  const check: CheckSource = async source => {
-    const result = await inspect(source);
-    return { website: result.website, preview: result.preview, reason: result.refusal?.message };
-  };
-  return Object.assign(data, { check });
+  const observe: ObserveWebsite = async source => (await inspect(source, undefined, true)).website;
+  return Object.assign(data, { observe });
 }

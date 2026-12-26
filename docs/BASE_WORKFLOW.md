@@ -6,7 +6,7 @@ The initial product runs at `https://ai-pulse.tech/attestdns/`. Vercel hosts the
 
 ```mermaid
 flowchart LR
-    User[Browser or AI agent] --> UI[AttestDNS claim and fee review]
+    User[Browser or AI agent] --> UI[AttestDNS report and fee review]
     UI --> API[AttestDNS API on Vercel]
     UI --> Wallet[PULSE wallet and funding drawer]
     Wallet --> Funding[Existing PULSE funding API]
@@ -17,7 +17,8 @@ flowchart LR
     Worker --> Primus[Primus attestation service]
     API --> Verify[Existing Base verifier: eth_call]
     CDP --> USDC[Base native USDC settlement]
-    API --> Receipt[Original proof and private wallet history]
+    API --> Website[Direct TLS, DNSSEC and HTTP observation]
+    API --> Receipt[Report, evidence and private wallet history]
 ```
 
 The source gate runs before quoting and again after SDK initialization. The worker supplies the actual response stream to the HTTP/JSON guard. Parent policy and signature checks run before the existing verifier call. DNS screening is an application observation; it does not control Primus's remote connection. The owner removed custom relay pinning, native MPC and custom egress infrastructure from the product.
@@ -62,17 +63,21 @@ sequenceDiagram
     API->>DB: Atomically claim authorization identity and job
     API-->>Buyer: 202 job and recovery reference
     API->>DB: Acquire execution lease
-    API->>Primus: Source, selectors, conditions and job context
-    Primus-->>API: Original proof and guarded HTTP stream
-    API->>API: Check exact disclosure and original signature
-    API->>Base: Verify original proof with eth_call
-    API->>DB: Save verified proof before settlement
     API->>CDP: Settle the same authorization
     CDP->>Base: Native-USDC transfer; facilitator funds gas
     API->>Base: Match authorization and transfer receipt logs
-    API->>DB: Commit completed receipt once
+    API->>DB: Save confirmed settlement before execution
+    alt Website connection report
+        API->>API: Revalidate destination and record DNS, TLS and HTTP evidence
+    else Data report
+        API->>Primus: Source, selectors, conditions and job context
+        Primus-->>API: Original proof and guarded HTTP stream
+        API->>API: Check exact disclosure and original signature
+        API->>Base: Verify original proof with eth_call
+    end
+    API->>DB: Commit findings or unavailable outcome once
     Buyer->>API: Poll / download with recovery capability
-    API-->>Buyer: Original proof + confirmed payment evidence
+    API-->>Buyer: Report and confirmed payment evidence
 ```
 
 The buyer submits no transaction for this payment. An optional funding swap is a separate wallet transaction and needs gas. Core SDK proof generation uses the configured Primus project; this implemented flow creates no separate Primus Network task transaction. The existing verifier check is a read call. Optional consumer-specific publication is covered by milestone 18 and requires its own reviewed policy.
@@ -102,8 +107,9 @@ Inspect the 402 `PAYMENT-REQUIRED` terms before signing: x402 v2, `exact`, `eip1
 | `POST /verify` | 402 reviewed terms or 202 durable job |
 | `GET /jobs/:id` | Authorized job stage and safe error |
 | `POST /jobs/:id/resume` | Continue the same claimed job; no new authorization |
-| `DELETE /jobs/:id` | Cancel before verified-proof settlement begins |
-| `GET /jobs/:id/receipt`, `GET /receipts/:id` | Completed original receipt, otherwise current job |
+| `DELETE /jobs/:id` | Cancel before settlement begins |
+| `GET /jobs/:id/report` | Completed report, evidence and payment reference as JSON or Markdown |
+| `GET /jobs/:id/receipt`, `GET /receipts/:id` | Original proof and payment when a Primus attestation is available |
 | `POST /auth/challenge` | Single-use domain-bound wallet history message |
 | `POST /auth/session` | Verify wallet signature and issue expiring bearer session |
 | `GET /history?cursor=...` | Private, verified-payer-owned cursor page |
@@ -116,20 +122,22 @@ Read jobs with their recovery header or an authorized wallet session. Private hi
 ```mermaid
 stateDiagram-v2
     [*] --> payment_authorized
-    payment_authorized --> proving
-    proving --> verifying
-    proving --> failed: source or proof failure; no settlement
-    verifying --> failed: invalid proof; no settlement
+    payment_authorized --> settling
+    payment_authorized --> failed: authorization expired
     payment_authorized --> cancelled
-    proving --> cancelled
-    verifying --> settling: verified proof durably saved
-    settling --> completed: exact chain evidence confirmed
     settling --> reconciling: missing or uncertain response
     reconciling --> settling: same original authorization only
-    reconciling --> completed: existing chain evidence recovered
+    settling --> checking: settled website report
+    settling --> proving: settled data report
+    reconciling --> checking: recovered website payment
+    reconciling --> proving: recovered data payment
+    proving --> verifying
+    proving --> completed: unavailable report saved
+    verifying --> completed: proof or verification failure saved
+    checking --> completed: connection outcome saved
 ```
 
-The journal atomically claims a token authorization by network, asset, payer and nonce, independently of signature bytes or quote ID. Revision checks and expiring execution leases prevent concurrent job ownership. A verified proof is saved before contacting settlement. Recovery reads native-USDC `AuthorizationUsed` and matching `Transfer` logs in a bounded Base block range and verifies the transaction receipt. A lost response is not treated as a definite failure or permission to create another payment.
+The journal atomically claims a token authorization by network, asset, payer and nonce. Revision checks and leases prevent duplicate work. The checkpoint is persisted before contacting settlement. Recovery checks native-USDC `AuthorizationUsed` and matching `Transfer` logs from that Base block and verifies the transaction receipt. A confirmed payment persists before source execution and survives a worker restart. Recovery resumes the same job and authorization. Quotes issued before this rollout retain the previous settlement order.
 
 Wallet challenges expire after five minutes and are consumed atomically, including rejected signatures. History sessions expire after fifteen minutes. Challenge text states the origin and limited purpose. Bearer tokens are hashed in storage. The UI clears wallet-specific history, receipt and quote state on account change. Device recovery stores only wallet-scoped job capabilities in session storage, not credentials or source response bodies. Jobs retain their private artifacts for one year; quotes and sessions have short independent TTLs. Aggregate counts retain only completion identifiers and distinct host/payer sets.
 

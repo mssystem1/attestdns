@@ -15,10 +15,10 @@ TermiX's [Base marketplace](https://www.agent.family/base), [agent registration]
 | Purchase URL | `POST https://attestdns.vercel.app/attestdns/api/marketplace/report` |
 | Public API contract | [OpenAPI](https://attestdns.vercel.app/openapi.json) |
 | Agent metadata | [ERC-8004 registration file](https://www.ai-pulse.tech/attestdns/api/.well-known/termix-agent.json) |
-| Description | Choose a field in a public JSON API and get a readable report showing the value or check result, the source and time, and independently verifiable Primus evidence. |
-| Deliverable | Versioned report JSON or Markdown and the original proof JSON. The job remains available through its recovery capability or the paying wallet's history. |
+| Description | Buy a website connection report or a report of selected public API data with Primus evidence. Each report includes the source, observation time, findings, and Base payment. |
+| Deliverable | Versioned report JSON or Markdown, plus the original Primus proof when available. Recover the job through its capability or the paying wallet's history. |
 
-The marketplace endpoint uses the same AttestDNS job and payment journal. The first POST returns a live Base x402 quote. A standard v2 buyer echoes the quote's `accepted.extra` in its paid retry. AttestDNS extracts the continuation and forwards the ordinary authorization to its facilitator. A completed call returns the report and proof. A pending call returns a job URL and recovery capability. Public source checks take no payment. The [regular AttestDNS buyer](AGENT_BUYER.md) remains available through the PULSE API.
+The first POST returns a live x402 quote. A standard v2 buyer echoes `accepted.extra` in its paid retry. AttestDNS uses the continuation to recover the same job and confirms Base settlement before starting work. A terminal paid job returns a report even when the source declined access or the proof could not be produced. A pending call returns a job URL and recovery capability. [Standalone AttestDNS buyer](AGENT_BUYER.md).
 
 ## Registration and discovery checks
 

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { apiVersion, productName, verifyRequestSchema, walletAddressSchema } from "../shared/contracts.js";
+import { apiVersion, productName, verifyRequestSchema, walletAddressSchema, websiteCheckSchema } from "../shared/contracts.js";
 import { attestationSchema } from "../server/primusVerifier.js";
 import { checkedResponseSchema, sourceValidationSchema } from "../server/publicProofProtocol.js";
 
@@ -63,20 +63,30 @@ export const buyerReceiptSchema = z.object({
     transaction: txHash, amount: z.string().regex(/^[1-9]\d{0,29}$/), blockNumber: z.string().regex(/^\d{1,30}$/) }).strict(),
   createdAt: z.string().datetime(), completedAt: z.string().datetime(), paymentResponseHeader: z.string().max(16384),
 }).strict();
+export const buyerReportSchema = z.object({
+  reportVersion: z.literal("1.0.0"), id: z.string().regex(/^att_[a-f0-9]{32}$/), kind: z.enum(["website", "data"]),
+  title: z.string().max(128), sourceUrl: z.string().max(2048), observedAt: z.string().datetime(), completedAt: z.string().datetime(),
+  status: z.enum(["observed", "unavailable"]), summary: z.string().max(1024), scope: z.string().max(1024),
+  findings: z.array(z.object({ key: z.string().max(64), label: z.string().max(128), result: z.string().max(1024),
+    outcome: z.enum(["observed", "unavailable"]) }).strict()).min(1).max(16),
+  evidence: z.object({ requestHash: hash, payment: buyerReceiptSchema.shape.payment,
+    website: websiteCheckSchema.optional(), errorCode: z.string().max(128).optional() }).strict(),
+}).strict();
 export const buyerStateSchema = z.object({
   version: z.literal(1), phase: z.enum(["prepared", "signing", "authorized", "completed", "terminal"]),
   apiBase: z.string().url(), buyer: walletAddressSchema, expectedPayTo: walletAddressSchema,
   maxAmount: z.string().regex(/^[1-9]\d{0,29}$/), request: verifyRequestSchema,
   idempotencyKey: capability, recoveryToken: capability, createdAt: time,
   quote: buyerQuoteSchema.optional(), paymentHeader: z.string().max(16384).regex(/^[A-Za-z0-9+/]+={0,2}$/).optional(),
-  authorizationNonce: txHash.optional(), receipt: buyerReceiptSchema.optional(),
+  authorizationNonce: txHash.optional(), receipt: buyerReceiptSchema.optional(), report: buyerReportSchema.optional(),
 }).strict().superRefine((state, context) => {
-  if (state.phase !== "prepared" && !state.quote || state.phase === "completed" && (!state.receipt || !state.authorizationNonce)) {
+  if (state.phase !== "prepared" && !state.quote || state.phase === "completed" && ((!state.receipt && !state.report) || !state.authorizationNonce)) {
     context.addIssue({ code: "custom", message: "Missing purchase recovery data" });
   }
 });
 export type BuyerState = z.infer<typeof buyerStateSchema>;
 export type BuyerReceipt = z.infer<typeof buyerReceiptSchema>;
+export type BuyerReport = z.infer<typeof buyerReportSchema>;
 export type BuyerQuote = z.infer<typeof buyerQuoteSchema>;
 
 export function usdcAtomic(value: string): string {

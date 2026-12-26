@@ -146,27 +146,27 @@ async function main() {
         await page.getByText("Ready to pay", { exact: true }).waitFor();
       }
       await page.getByRole("button", { name: "Close wallet panel", exact: true }).last().click();
-      await page.getByRole("button", { name: "Try the public example", exact: true }).click();
+      await page.getByRole("radio", { name: /^GitHub service status/ }).check();
       mark("review_source_and_fee");
       const quoteResponse = page.waitForResponse(response => new URL(response.url()).pathname === "/attestdns/api/verify" && response.status() === 402);
-      await page.getByRole("button", { name: "Review source & fee \u2192", exact: true }).click();
+      await page.getByRole("button", { name: "Review price \u2192", exact: true }).click();
       quote = await (await quoteResponse).json();
-      const pay = page.getByRole("button", { name: "Pay & verify \u2192", exact: true }); await pay.waitFor();
+      const pay = page.getByRole("button", { name: "Pay 0.01 USDC & create report \u2192", exact: true }); await pay.waitFor();
       assert.equal(quote?.accepts?.[0]?.amount, "10000");
       before = await balances(); mark("authorize_payment"); await pay.click();
     }
     mark("await_original_receipt");
-    await page.getByRole("heading", { name: "Attestation ready", exact: true }).waitFor({ timeout: 200000 });
-    const downloadEvent = page.waitForEvent("download"); await page.getByRole("button", { name: "Download receipt JSON \u2193" }).click();
+    await page.getByRole("heading", { name: "Verified data report", exact: true }).waitFor({ timeout: 200000 });
+    const downloadEvent = page.waitForEvent("download"); await page.getByRole("button", { name: "Download Primus proof", exact: true }).click();
     const download = await downloadEvent; const receipt = JSON.parse(readFileSync(await download.path(), "utf8"));
     assert.equal(receipt.payment.amount, "10000"); assert.equal(await verifySdkSignature(receipt.proof), true);
     const verification = await verifyThroughPrimusContract(configuration.verifiers.find(item => item.network === "base"), receipt.proof);
     const after = await balances(); assert.equal(after.eth, before.eth); assert.equal(after.nonce, before.nonce);
     assert.equal(BigInt(before.usdc) - BigInt(after.usdc), 10000n);
     mark("reload_and_private_history"); await page.reload({ waitUntil: "domcontentloaded" });
-    await page.getByRole("heading", { name: "Attestation ready", exact: true }).waitFor();
+    await page.getByRole("heading", { name: "Verified data report", exact: true }).waitFor();
     await page.getByRole("button", { name: "History", exact: true }).click();
-    await page.getByRole("button", { name: "Open receipt", exact: true }).first().waitFor();
+    await page.getByRole("button", { name: "Open report", exact: true }).first().waitFor();
     await page.setViewportSize({ width: 390, height: 844 }); assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
     await page.screenshot({ path: new URL("browser-live-mobile.png", artifacts).pathname.replace(/^\/(\w:)/, "$1"), fullPage: true });
     const result = { receipt, verification, funding, feeUSDC: "0.01", sdkSignatureValid: true,

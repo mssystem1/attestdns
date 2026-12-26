@@ -43,7 +43,7 @@ export function createApp(options: {
     response.json({
       type: "https://eips.ethereum.org/EIPS/eip-8004#registration-v1",
       name: productName,
-      description: "Creates verified data reports from public HTTPS JSON. Reports include selected values or check results, their source and observation time, and the original Primus proof. Buyers pay in native Base USDC through x402.",
+      description: "Creates website connection and verified API data reports. Reports include findings, their source, observation time and Base payment evidence. Data reports include the original Primus proof when available. Buyers pay in native Base USDC through x402.",
       image: "https://www.ai-pulse.tech/brand/logo.png",
       services: [
         { name: "web", endpoint: site + "/" },

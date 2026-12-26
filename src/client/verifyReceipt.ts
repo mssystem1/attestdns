@@ -5,13 +5,13 @@ import { checkAttestationPolicy, verifySdkSignature } from "../server/proofPolic
 import { verifyThroughPrimusContract, VerifierError } from "../server/primusVerifier.js";
 import { readVerifierConfiguration } from "../server/verifierConfig.js";
 import { canonicalSourceUrl } from "../server/sourcePolicy.js";
-import { BuyerError, nativeBaseUsdc, sameAddress, type BuyerReceipt, type BuyerState } from "./contracts.js";
+import { BuyerError, nativeBaseUsdc, sameAddress, type BuyerReceipt, type BuyerReport, type BuyerState } from "./contracts.js";
 
 const transfer = parseAbiItem("event Transfer(address indexed from, address indexed to, uint256 value)");
 const used = parseAbiItem("event AuthorizationUsed(address indexed authorizer, bytes32 indexed nonce)");
 export const defaultBuyerRpcs = ["https://mainnet.base.org", "https://base-rpc.publicnode.com"] as const;
 
-export async function verifyBuyerPayment(state: BuyerState, receipt: BuyerReceipt, rpcUrls: readonly string[]) {
+export async function verifyBuyerPayment(state: BuyerState, receipt: Pick<BuyerReceipt, "payment">, rpcUrls: readonly string[]) {
   const quote = state.quote;
   if (!quote || !state.authorizationNonce) throw new BuyerError("buyer_receipt_invalid");
   for (const url of rpcUrls) {
@@ -39,6 +39,23 @@ export async function verifyBuyerPayment(state: BuyerState, receipt: BuyerReceip
     }
   }
   throw new BuyerError("buyer_verifier_unavailable");
+}
+
+export async function verifyBuyerReport(state: BuyerState, report: BuyerReport, rpcUrls: readonly string[]) {
+  const { quote } = state;
+  const { payment, website } = report.evidence;
+  const url = canonicalSourceUrl(state.request.targetUrl!).href;
+  const completed = Date.parse(report.completedAt);
+  const observed = Date.parse(report.observedAt);
+  if (!quote || report.id !== quote.jobId || report.evidence.requestHash !== quote.requestHash ||
+    report.kind !== (state.request.reportType ?? "data") || canonicalSourceUrl(report.sourceUrl).href !== url ||
+    completed > Date.now() + 60_000 || observed < state.createdAt - 60_000 || observed > completed + 60_000 ||
+    payment.amount !== quote.protocol.accepts[0]!.amount || !sameAddress(payment.payer, state.buyer) ||
+    (report.status === "observed" && (!website || report.kind !== "website" || website.url !== url || website.checkedAt !== report.observedAt))) {
+    throw new BuyerError("buyer_receipt_invalid");
+  }
+  await verifyBuyerPayment(state, { payment }, rpcUrls);
+  return { paymentVerified: true as const };
 }
 
 export interface BuyerVerification {

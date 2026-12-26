@@ -2,7 +2,7 @@
 
 The buyer client uses the public AttestDNS API, a pinned merchant address, a USDC spend cap and a private recovery journal. New purchases require the buyer's own signer. Primus application credentials, facilitator credentials and server-storage credentials are unnecessary. Resume uses the saved journal without a signing key.
 
-The initial qualified flow is public HTTPS GET with JSONPath reveal, equality or decimal-threshold claims on Base. Authenticated templates remain milestones 6 and 7. The client rejects those unqualified source modes before signing.
+The buyer supports website connection reports and public HTTPS JSON data reports on Base. A website request uses `{"reportType":"website","targetUrl":"https://www.bybit.com/en/"}`. A data request uses `parsePath` or scoped `claims`. AttestDNS confirms settlement before execution and returns a report for both successful and unavailable checks.
 
 ## CLI
 
@@ -41,7 +41,7 @@ npm run buyer -- --journal .pulse/example-buyer.json --resume
 
 Default output contains the job ID, fee, payment transaction and independent verification result. Receipt fields are written only when `--output` is supplied, and an existing output file is never overwritten. The journal contains private capabilities and may temporarily contain a signed payment authorization; it must not be published.
 
-Add `--report-output .pulse/report.md` to download the findings and their evidence references, or choose a `.json` filename for structured findings. The library returns `report` beside the independently checked `receipt` and `verification`. A direct API buyer can use `GET /attestdns/api/jobs/{id}/report` with the original recovery capability. The report is derived from the same saved receipt, including after a restart.
+Add `--report-output .pulse/report.md` for Markdown findings, or choose a `.json` filename for structured evidence. The library returns `report` and independent payment `verification` for every settled job. `receipt` contains the original independently checked Primus proof for a successful data report and is `null` for a connection or unavailable report. `--output` writes the receipt when present and the report otherwise. Direct API buyers can use `GET /attestdns/api/jobs/{id}/report` with the original recovery capability.
 
 ## Library interface
 
@@ -91,10 +91,13 @@ sequenceDiagram
     Buyer->>API: Submit original request and authorization
     Note over Buyer,API: Lost response reuses this journal and authorization
     Buyer->>API: Poll / resume original job with capability
-    API-->>Buyer: Original proof and settled receipt
-    Buyer->>Buyer: Check SDK signature, source, recipient, claims and freshness
-    Buyer->>RPC: Existing Primus verifier and matching USDC events
-    Buyer->>File: Save verified receipt; discard payment header
+    API-->>Buyer: Report, payment evidence and any original proof
+    Buyer->>RPC: Confirm matching USDC events
+    opt Primus proof available
+        Buyer->>Buyer: Check original signature, source, recipient, claims and freshness
+        Buyer->>RPC: Existing Primus verifier
+    end
+    Buyer->>File: Save report or verified receipt; discard payment header
 ```
 
 ```mermaid

@@ -2,281 +2,157 @@ import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { shortAddr } from "../pulse/wallet";
 import { SwapPanel } from "../pulse/SwapPanel";
-import { fieldLabel, verificationReport } from "../shared/report";
-import { apiBase, usdc, type Claim } from "./api";
-import { newClaim, useAttestDNS } from "./useAttestDNS";
+import { dataReports } from "../shared/report";
+import { apiBase, usdc, type UiJob } from "./api";
+import { useAttestDNS, type ReportChoice } from "./useAttestDNS";
 import "../pulse/styles.css";
 import "./styles.css";
 
 type Model = ReturnType<typeof useAttestDNS>;
-const exampleSource = "https://www.ai-pulse.tech/attestdns/example-data.json";
-const githubStatus = "https://www.githubstatus.com/api/v2/status.json";
-const providerSources: Record<string, { name: string; url: string; docs: string; claim?: Claim }> = {
-  "www.okx.com": {
-    name: "OKX server time", url: "https://www.okx.com/api/v5/public/time",
-    docs: "https://www.okx.com/docs-v5/en/#public-data-rest-api-get-system-time",
-    claim: { name: "serverTime", path: "$.data[0].ts", operation: "reveal" },
-  },
-  "www.bybit.com": {
-    name: "Bybit maintenance API", url: "https://api.bybit.com/v5/system/status",
-    docs: "https://bybit-exchange.github.io/docs/v5/system-status",
-  },
-};
+const choices: ReadonlyArray<{ id: ReportChoice; title: string; detail: string }> = [
+  { id: "website", title: "Website connection", detail: "Check DNS, the HTTPS certificate, and how the server responds." },
+  ...dataReports,
+];
 const labels: Record<string, string> = {
-  payment_authorized: "Payment authorized",
-  proving: "Creating your Primus proof",
-  verifying: "Verifying the result",
-  settling: "Confirming payment",
-  reconciling: "Confirming payment on Base",
+  payment_authorized: "Confirming payment on Base",
+  settling: "Confirming payment on Base",
+  reconciling: "Checking payment confirmation",
+  checking: "Checking the website",
+  proving: "Reading the provider with Primus",
+  verifying: "Verifying the Primus proof",
   completed: "Report ready",
-  failed: "Report not created",
-  cancelled: "Verification cancelled",
+  failed: "Stopped before payment",
+  cancelled: "Cancelled before payment",
 };
-const steps = ["Authorization", "Read source with Primus", "Check proof", "Confirm payment", "Report"];
-const stepIndex: Record<string, number> = { payment_authorized: 0, proving: 1, verifying: 2, settling: 3, reconciling: 3 };
 const terminal = ["completed", "failed", "cancelled"];
+function statusLabel(job: UiJob) {
+  return job.reportStatus === "unavailable" ? "Report ready · Check unavailable" : labels[job.stage] ?? job.stage;
+}
 
 function SourceForm({ m }: { m: Model }) {
-  const hasFields = m.fields.length > 0;
-  const reportFields = useRef<HTMLDivElement>(null);
-  function addCheck() {
-    const existing = new Set(m.claims.map(item => item.path));
-    const field = m.fields.find(item => !existing.has(item.path)) ?? m.fields[0];
-    if (!field) return;
-    m.setReview(null);
-    m.setClaims(items => [...items, newClaim(field, items)]);
-    requestAnimationFrame(() => reportFields.current?.querySelectorAll<HTMLSelectElement>("select[data-field]").item(m.claims.length)?.focus());
-  }
-  return <section className="attest-card" aria-labelledby="source-title">
-    <h2 id="source-title">Choose your data</h2>
-    <form onSubmit={event => {
-      event.preventDefault();
-      if (hasFields) void m.reviewClaim();
-      else void m.loadSource();
-    }}>
-      <fieldset disabled={Boolean(m.busy || m.active)}>
-        <label htmlFor="source">Website or public API address</label>
-        <div className="attest-source-row">
-          <input id="source" type="text" inputMode="url" required value={m.url} onChange={event => m.changeSource(event.target.value)}
-            placeholder="provider.example or https://provider.example/api/record" autoComplete="off" spellCheck={false}
-            aria-describedby={m.sourceError ? "source-help source-error" : "source-help"}
-            aria-invalid={m.sourceError ? true : undefined}/>
-          <button className="attest-secondary" type={hasFields ? "button" : "submit"} disabled={!m.url.trim()}
-            onClick={hasFields ? () => void m.loadSource(m.url, false, m.claims) : undefined}>Check source</button>
-        </div>
-        <p id="source-help" className="attest-help">Check a website’s HTTPS connection or preview the data you could verify from a public API. Both are free.</p>
-        <div className="attest-source-examples">
-          <button className="attest-link" type="button" onClick={() => void m.loadSource(exampleSource, true)}>Try the public example</button>
-          <button className="attest-link" type="button" onClick={() => void m.loadSource(githubStatus, false,
-            [{ name: "serviceStatus", path: "$.status.description", operation: "reveal" }])}>Check GitHub service status</button>
-        </div>
-        {m.sourceError && <p id="source-error" className="attest-form-error" role="alert">{m.sourceError}</p>}
-        {m.busy === "Checking website and data" && <p className="attest-help" role="status">Checking the source…</p>}
-
-        {hasFields && <div className="attest-claim-area">
-          <div className="attest-section-head">
-            <h3>Choose what to verify</h3>
-            <span className="attest-chip" role="status">{m.fields.length} fields found</span>
-          </div>
-          <p className="attest-help">Add more checks if you need several findings in the same report.</p>
-          <div className="attest-claims" ref={reportFields}>{m.claims.map((claim, index) => {
-            const field = m.fields.find(item => item.path === claim.path);
-            return <div className="attest-claim" key={index}>
-              {m.claims.length > 1 && <div className="attest-claim-label">
-                <b>Report item {index + 1}</b>
-                <button type="button" className="attest-link" aria-label={"Remove report item " + (index + 1)}
-                  onClick={() => { m.setClaims(items => items.filter((_, i) => i !== index)); m.setReview(null); }}>Remove</button>
-              </div>}
-              <div className="attest-two">
-                <label>Data field
-                  <select data-field value={claim.path} onChange={event => m.edit(index, { path: event.target.value, operation: "reveal", value: undefined, unit: undefined })}>
-                    {!field && <option value={claim.path}>{fieldLabel(claim.path)} (custom)</option>}
-                    {m.fields.map(item => <option key={item.path} value={item.path}>{item.label} · {item.type}</option>)}
-                  </select>
-                </label>
-                <label>What to report
-                  <select value={claim.operation} onChange={event => {
-                    const operation = event.target.value as Claim["operation"];
-                    m.edit(index, { operation, value: operation === "reveal" ? undefined : "", unit: undefined });
-                  }}>
-                    <option value="reveal">Show the value</option>
-                    {(!field || field.type === "text" || claim.operation === "equals") && <option value="equals">Confirm a text match</option>}
-                    {(!field || field.numeric || claim.operation === "gte") && <option value="gte">Confirm a minimum</option>}
-                  </select>
-                </label>
-              </div>
-              {claim.operation !== "reveal" && <label>
-                {claim.operation === "equals" ? "Expected text" : "Minimum value"}
-                <input value={claim.value ?? ""} inputMode={claim.operation === "gte" ? "decimal" : "text"}
-                  required onChange={event => m.edit(index, { value: event.target.value })}/>
-              </label>}
-              <p className="attest-help">
-                {claim.operation === "reveal" && "The report will include the value the source returned."}
-                {claim.operation === "equals" && "The report will name the expected text and confirm the match."}
-                {claim.operation === "gte" && "The report shows whether the minimum was met. The exact source value stays private."}
-              </p>
-              <details className="attest-advanced">
-                <summary>Advanced field settings</summary>
-                <div className="attest-two">
-                  <label>JSON field path
-                    <input value={claim.path} required maxLength={512} onChange={event => m.edit(index, { path: event.target.value })} spellCheck={false}/>
-                  </label>
-                  <label>Report key
-                    <input value={claim.name} required maxLength={64} onChange={event => m.edit(index, { name: event.target.value })}/>
-                  </label>
-                </div>
-              </details>
-            </div>;
-          })}</div>
-          <div className="attest-buttons attest-form-actions">
-            <button type="button" className="attest-secondary" disabled={m.claims.length >= 16} onClick={addCheck}>+ Add another check</button>
-            <button className="attest-primary" type="submit" disabled={!m.available || !m.claims.length}>
-              {m.busy || (m.address ? "Review source & fee →" : "Connect wallet to review →")}
-            </button>
-          </div>
-          {!m.available && <p className="attest-help" role="status">{m.catalog ? "Purchases are temporarily unavailable." : "Connecting to AttestDNS…"}</p>}
-        </div>}
-      </fieldset>
-    </form>
-  </section>;
-}
-
-function findingPlan(claim: Claim) {
-  const label = fieldLabel(claim.path);
-  if (claim.operation === "reveal") return "Show " + label.toLowerCase();
-  if (claim.operation === "equals") return label + " matches " + JSON.stringify(claim.value || "…");
-  return label + " meets minimum " + (claim.value || "…");
-}
-
-function WebsiteResult({ m }: { m: Model }) {
-  const check = m.sourceCheck!;
-  const site = check.website;
-  const suggested = providerSources[site.hostname] ?? providerSources["www." + site.hostname];
-  const result = site.responseType === "redirect" ? "Redirect returned" : site.status >= 400 ? "Request declined by the source" :
-    site.responseType === "webpage" ? "Website page returned" : "Source responded";
-  return <aside className="attest-card attest-review-card" aria-labelledby="website-title">
-    <div className="attest-section-head"><h2 id="website-title">Website check</h2><span className="attest-result-tag">Free</span></div>
-    <div className="attest-preview-sheet">
-      <span className="attest-preview-title">Valid HTTPS connection</span>
-      <p>AttestDNS connected to <strong>{site.hostname}</strong> using a valid certificate for that host.</p>
-    </div>
-    <dl className="attest-details">
-      <dt>Host</dt><dd>{site.hostname}</dd>
-      <dt>Response</dt><dd>{result} · HTTP {site.status}</dd>
-      {site.redirectHost && <><dt>Redirect host</dt><dd>{site.redirectHost}</dd></>}
-      <dt>DNSSEC</dt><dd>{site.dnssec === "secure" ? "Verified by the resolver" : site.dnssec === "insecure" ? "Unsigned DNS response" : "Unavailable"}</dd>
-      {site.certificateExpiresAt && <><dt>Certificate expires</dt><dd>{new Date(site.certificateExpiresAt).toLocaleDateString()}</dd></>}
-    </dl>
-    <p className="attest-help">These observations describe the connection. To get a report backed by Primus, choose data from a public JSON API.</p>
-    {suggested && suggested.url !== site.url && <div className="attest-buttons">
-      <button className="attest-primary" type="button" disabled={Boolean(m.busy)}
-        onClick={() => void m.loadSource(suggested.url, false, suggested.claim ? [suggested.claim] : undefined)}>Check {suggested.name}</button>
-      <a href={suggested.docs} target="_blank" rel="noreferrer">Official API docs ↗</a>
-    </div>}
-    {site.status >= 400 && check.reason && <p className="attest-help">{check.reason}</p>}
-    <button type="button" className="attest-secondary attest-check-download" onClick={m.downloadWebsiteCheck}>Download website check</button>
-  </aside>;
+  return <form className="attest-card attest-form" onSubmit={event => { event.preventDefault(); void m.reviewReport(); }}>
+    <h2 id="report-form-title" tabIndex={-1}>Choose a report</h2>
+    <fieldset disabled={Boolean(m.busy || m.active)}>
+      <legend>What do you want to verify?</legend>
+      <div className="attest-report-choices">
+        {choices.map(item => <label className="attest-report-choice" key={item.id}>
+          <input type="radio" name="report-kind" value={item.id} checked={m.choice === item.id}
+            onChange={() => m.chooseReport(item.id)}/>
+          <span><strong>{item.title}</strong><small>{item.detail}</small></span>
+        </label>)}
+      </div>
+      {m.choice === "website" ? <div className="attest-address">
+        <label htmlFor="source">Website or API address</label>
+        <input id="source" type="text" inputMode="url" required value={m.url} onChange={event => m.changeSource(event.target.value)}
+          placeholder="www.bybit.com" autoComplete="off" spellCheck={false}
+          aria-describedby={m.sourceError ? "source-help source-error" : "source-help"}
+          aria-invalid={m.sourceError ? true : undefined}/>
+        <p id="source-help" className="attest-help">Enter the exact page or API address you want checked. The report records any redirect or refusal the server returns.</p>
+      </div> : <p className="attest-preset-source"><strong>Source</strong> <span>{m.preset?.url}</span></p>}
+      {m.sourceError && <p id="source-error" className="attest-form-error" role="alert">{m.sourceError}</p>}
+      <button className="attest-primary attest-price-button" type="submit"
+        disabled={!m.available || (m.choice === "website" && !m.url.trim())}>
+        {m.busy === "Preparing your price" ? m.busy + "…" : m.wallet ? "Review price →" : "Connect wallet to review →"}
+      </button>
+    </fieldset>
+  </form>;
 }
 
 function ReportReview({ m }: { m: Model }) {
-  if (m.sourceCheck && !m.sourceCheck.preview) return <WebsiteResult m={m}/>;
-  const preview = m.review;
-  const expired = preview && preview.expiresAt <= m.clock;
-  const items = preview?.request.claims ?? (m.fields.length ? m.claims : []);
+  const review = m.review;
+  const expired = review && review.expiresAt <= m.clock;
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { if (review) heading.current?.focus(); }, [review?.quoteId]);
   return <aside className="attest-card attest-review-card" aria-labelledby="review-title">
-    <h2 id="review-title">Report preview</h2>
+    <h2 id="review-title" ref={heading} tabIndex={-1}>{review ? "Confirm your report" : "What your report includes"}</h2>
     <div className="attest-preview-sheet">
-      <span className="attest-preview-title">Verified data report</span>
-      {items.length ? <ul>{items.map((item, index) => <li key={index}>{findingPlan(item)}</li>)}</ul>
-        : <p>Select a field to see what your report will cover.</p>}
-      <div className="attest-preview-evidence">Source link · Observation time · Primus proof</div>
+      <span className="attest-preview-title">{m.preset?.title ?? "Website connection report"}</span>
+      {m.preset ? <ul>
+        <li>{m.preset.detail}</li><li>Observation time and independently checked Primus proof.</li>
+      </ul> : <ul>
+        <li>Whether the HTTPS certificate is valid for the host and when it expires.</li>
+        <li>DNSSEC status and the server’s response, including redirects or denied access.</li>
+      </ul>}
+      <div className="attest-preview-evidence">Downloadable findings · Base payment evidence · Saved in wallet history</div>
     </div>
-    {preview ? <>
+    {review ? <>
       <dl className="attest-details">
-        <dt>Source</dt><dd>{preview.request.targetUrl}</dd>
-        <dt>Receives report</dt><dd title={preview.request.recipient}>{shortAddr(preview.request.recipient)}</dd>
-        <dt>Payment network</dt><dd>Base</dd>
+        <dt>Source</dt><dd>{review.request.targetUrl}</dd>
+        <dt>Wallet</dt><dd title={review.request.recipient}>{shortAddr(review.request.recipient)}</dd>
       </dl>
-      <div className="attest-price"><span>Report and proof</span><strong>{usdc(preview.terms.amount)} <small>USDC</small></strong></div>
-      <p className="attest-help">You sign a USDC authorization. The service charges you once it has saved the verified result.</p>
-      {expired ? <button type="button" className="attest-primary" onClick={() => void m.reviewClaim()} disabled={Boolean(m.busy)}>Refresh price</button>
+      <div className="attest-price"><span>One report on Base</span><strong>{usdc(review.terms.amount)} <small>USDC</small></strong></div>
+      <p className="attest-help">Payment confirms first. AttestDNS then runs the check and saves its outcome, including an inaccessible source or unavailable proof.</p>
+      {expired ? <button type="button" className="attest-primary" onClick={() => void m.reviewReport()} disabled={Boolean(m.busy)}>Refresh price</button>
         : <button type="button" className="attest-primary" disabled={Boolean(m.busy || m.balanceLoading)} onClick={() => void m.pay()}>
-          {m.busy || (m.balanceLoading ? "Checking Base balance…" : m.enough ? "Pay & verify →" : "Fund USDC to continue →")}
+          {m.busy || (m.balanceLoading ? "Checking Base balance…" : m.enough ? "Pay " + usdc(review.terms.amount) + " USDC & create report →" : "Fund Base USDC →")}
         </button>}
-      <p className="attest-quote-time">{expired ? "This price expired." : "Price valid for " + Math.max(0, Math.ceil((preview.expiresAt - m.clock) / 1000)) + "s"}</p>
-      <details className="attest-advanced">
-        <summary>Payment details</summary>
-        <p>Native USDC on Base. Payee <code>{preview.terms.payTo}</code>.</p>
-      </details>
-    </> : <p className="attest-help attest-review-note">Review the price after choosing the report contents.</p>}
+      <p className="attest-quote-time">{expired ? "This price expired." : "Price valid for " + Math.max(0, Math.ceil((review.expiresAt - m.clock) / 1000)) + "s"}</p>
+    </> : <p className="attest-help attest-review-note">Review the Base USDC fee, approve payment, then open the completed report here or in History.</p>}
     <a className="attest-api-link" href={apiBase + "/openapi.json"} target="_blank" rel="noreferrer">Agent API ↗</a>
   </aside>;
 }
 
 function ReportPanel({ m }: { m: Model }) {
   const job = m.job;
-  const receipt = m.receipt?.id === job?.id ? m.receipt : null;
   if (!job) return null;
+  const receipt = m.receipt?.id === job.id ? m.receipt : null;
+  const report = m.report?.id === job.id ? m.report : null;
   const stopped = job.stage === "failed" || job.stage === "cancelled";
-  const done = job.stage === "completed";
-  const report = receipt ? verificationReport(receipt) : null;
+  const website = job.reportType === "website";
+  const steps = website ? ["Confirm payment", "Check connection", "Save report"] : ["Confirm payment", "Read provider data", "Verify proof", "Save report"];
+  const current = job.stage === "completed" ? steps.length - 1 : job.stage === "verifying" ? 2
+    : job.paymentState === "settled" || job.stage === "proving" ? 1 : 0;
+  const progress = job.stage === "completed" ? "Opening your saved report…" : "AttestDNS saves the outcome in this wallet’s history.";
   return <section ref={m.resultRef} tabIndex={-1} className="attest-card attest-result" aria-labelledby="progress-title">
     <div className="attest-section-head">
-      <h2 id="progress-title">{labels[job.stage] ?? job.stage}</h2>
-      {report ? <span className="attest-result-tag">Verified on Base</span> : !terminal.includes(job.stage) &&
-        <output aria-label="Elapsed time">{Math.max(0, Math.floor((m.clock - Date.parse(job.createdAt)) / 1000))}s</output>}
+      <h2 id="progress-title">{report?.title ?? statusLabel(job)}</h2>
+      {report ? <span className="attest-result-tag">{report.status === "verified" ? "Primus proof verified" : report.status === "unavailable" ? "Check unavailable" : "Connection observed"}</span>
+        : !terminal.includes(job.stage) && <output aria-label="Elapsed time">{Math.max(0, Math.floor((m.clock - Date.parse(job.createdAt)) / 1000))}s</output>}
     </div>
-    {report && receipt ? <>
+    {report ? <>
       <article className="attest-report" aria-label="Verification report">
         <p className="attest-report-summary">{report.summary}</p>
         <dl className="attest-details attest-report-facts">
           <dt>Source</dt><dd>{report.sourceUrl.startsWith("https://")
-            ? <a href={report.sourceUrl} target="_blank" rel="noreferrer">{report.sourceUrl} ↗</a>
-            : report.sourceUrl}</dd>
-          <dt>Observed</dt><dd><time dateTime={report.observedAt}>{new Date(report.observedAt).toLocaleString()}</time></dd>
-          <dt>Report ID</dt><dd><code>{report.id}</code></dd>
+            ? <a href={report.sourceUrl} target="_blank" rel="noreferrer">{report.sourceUrl} ↗</a> : report.sourceUrl}</dd>
+          <dt>Checked</dt><dd><time dateTime={report.observedAt}>{new Date(report.observedAt).toLocaleString()}</time></dd>
+          <dt>Payment</dt><dd>{usdc(report.evidence.payment.amount)} USDC · <a href={"https://basescan.org/tx/" + report.evidence.payment.transaction} target="_blank" rel="noreferrer">Base transaction ↗</a></dd>
         </dl>
         <h3>Findings</h3>
         <div className="attest-findings">{report.findings.map(finding => <div className="attest-finding" key={finding.key}>
-          <div className="attest-section-head">
-            <strong>{finding.label}</strong>
-            <span className="attest-result-tag">{finding.outcome === "observed" ? "Observed" : finding.outcome === "matched" ? "Matched" : "Minimum met"}</span>
-          </div>
-          {finding.outcome === "observed"
-            ? <p className="attest-finding-value">{finding.value === "" ? "(empty string)" : finding.value}</p>
-            : <p>{finding.result}</p>}
-          {finding.exactValueHidden && <p className="attest-help">The exact source value stays private.</p>}
+          <strong>{finding.label}</strong>
+          <p className="attest-finding-value">{finding.value === "" ? "(empty string)" : finding.value ?? finding.result}</p>
         </div>)}</div>
         <p className="attest-help">{report.scope}</p>
       </article>
       <div className="attest-buttons">
-        <button type="button" className="attest-primary" onClick={m.downloadReport}>Download report</button>
-        <button type="button" className="attest-secondary" onClick={m.download}>Download original proof JSON ↓</button>
-        <button type="button" className="attest-secondary" onClick={m.verifyAgain}>Verify again</button>
+        <button type="button" className="attest-primary" onClick={() => m.downloadReport()}>Download report</button>
+        <button type="button" className="attest-secondary" onClick={() => m.downloadReport("json")}>Download evidence JSON</button>
+        {receipt && <button type="button" className="attest-secondary" onClick={m.download}>Download Primus proof</button>}
+        <button type="button" className="attest-secondary" onClick={m.newReport}>New report</button>
       </div>
       <details className="attest-proof">
-        <summary>Verification evidence and original proof</summary>
-        <p>Primus verifier <code>{receipt.verification.verifier}</code> confirmed the proof at Base block {receipt.verification.blockNumber}.</p>
-        <p>Paid {usdc(receipt.payment.amount)} USDC · <a href={"https://basescan.org/tx/" + receipt.payment.transaction} target="_blank" rel="noreferrer">Payment on Base ↗</a></p>
-        <pre tabIndex={0} aria-label="Original Primus attestation JSON">{JSON.stringify(receipt.proof, null, 2)}</pre>
+        <summary>{receipt ? "Evidence and original Primus proof" : "Evidence details"}</summary>
+        <p>Report ID <code>{report.id}</code></p>
+        {report.evidence.website?.certificateFingerprint && <p>Certificate SHA-256 <code>{report.evidence.website.certificateFingerprint}</code></p>}
+        {report.evidence.errorCode && <p>Check outcome <code>{report.evidence.errorCode}</code></p>}
+        {receipt && <>
+          <p>Primus verifier <code>{receipt.verification.verifier}</code> confirmed the proof on Base at block {receipt.verification.blockNumber}.</p>
+          <pre tabIndex={0} aria-label="Original Primus attestation JSON">{JSON.stringify(receipt.proof, null, 2)}</pre>
+        </>}
       </details>
     </> : stopped ? <>
-      <p role="status">{job.error?.message ?? "Verification was cancelled before payment settlement."}</p>
-      <p className="attest-help">No payment was settled. Review the source or choose different data before starting again.</p>
-      <button type="button" className="attest-secondary" onClick={m.editRequest}>Edit source and checks</button>
+      <p role="status">{job.error?.message ?? "The job stopped before payment confirmed."}</p>
+      <button type="button" className="attest-secondary" onClick={m.newReport}>Edit report request</button>
     </> : <>
-      <p role="status" aria-live="polite">{job.error?.message ?? (done ? "Opening your saved report…" : "You can reopen this verification from wallet history.")}</p>
-      <ol className="attest-steps">
-        {steps.map((step, index) => {
-          const current = stepIndex[job.stage] ?? -1;
-          return <li key={step} data-state={index < current ? "done" : index === current ? "active" : "waiting"}
-            aria-current={index === current ? "step" : undefined}><span aria-hidden="true">{index < current ? "✓" : index + 1}</span>{step}</li>;
-        })}
-      </ol>
+      <p role="status" aria-live="polite">{job.error?.message ?? progress}</p>
+      <ol className="attest-steps">{steps.map((step, index) =>
+        <li key={step} data-state={index < current ? "done" : index === current ? "active" : "waiting"}
+          aria-current={index === current ? "step" : undefined}><span aria-hidden="true">{index < current ? "✓" : index + 1}</span>{step}</li>)}</ol>
       <div className="attest-buttons">
         <button type="button" className="attest-secondary" disabled={Boolean(m.busy)} onClick={() => void m.resume()}>Resume / refresh</button>
-        {!["settling", "reconciling", "completed"].includes(job.stage) &&
-          <button type="button" className="attest-link" disabled={Boolean(m.busy)} onClick={() => void m.cancel()}>Cancel before settlement</button>}
+        {job.stage === "payment_authorized" && job.paymentState !== "settled" &&
+          <button type="button" className="attest-link" disabled={Boolean(m.busy)} onClick={() => void m.cancel()}>Cancel before payment</button>}
       </div>
     </>}
   </section>;
@@ -286,20 +162,20 @@ function History({ m }: { m: Model }) {
   const [filter, setFilter] = useState("");
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => { heading.current?.focus(); }, []);
-  const items = m.history.filter(item => (item.sourceHost + " " + item.stage + " " + (labels[item.stage] ?? "")).toLowerCase().includes(filter.trim().toLowerCase()));
+  const items = m.history.filter(item => (item.sourceHost + " " + statusLabel(item)).toLowerCase().includes(filter.trim().toLowerCase()));
   return <section className="attest-card attest-history" aria-labelledby="history-title">
     <div className="attest-section-head">
       <h2 id="history-title" ref={heading} tabIndex={-1}>Report history</h2>
       <button type="button" className="attest-secondary" disabled={Boolean(m.busy)} onClick={() => void m.openHistory()}>Refresh</button>
     </div>
-    <p className="attest-help">Reports and verification attempts {m.address ? "for " + shortAddr(m.address) : "from your connected wallet"}.</p>
-    <label>Search by source or status<input value={filter} onChange={event => setFilter(event.target.value)} placeholder="Example: Report ready"/></label>
-    {!items.length && <p role="status">{m.busy || (filter ? "No matching reports on this page." : "No reports in this wallet's history yet.")}</p>}
+    <p className="attest-help">Saved reports and attempts for {m.address ? shortAddr(m.address) : "your connected wallet"}.</p>
+    <label>Search by source or status<input value={filter} onChange={event => setFilter(event.target.value)} placeholder="For example, bybit.com"/></label>
+    {!items.length && <p role="status">{m.busy || (filter ? "No matching reports on this page." : "No reports in this wallet’s history yet.")}</p>}
     <ul>{items.map(item => <li key={item.id}>
-      <div><strong>{item.sourceHost}</strong><small>{new Date(item.createdAt).toLocaleString()}</small></div>
-      <span>{labels[item.stage] ?? item.stage}</span>
+      <div><strong>{item.sourceHost}</strong><small>{item.reportType === "website" ? "Website" : "Provider data"} · {new Date(item.createdAt).toLocaleString()}</small></div>
+      <span>{statusLabel(item)}</span>
       <button type="button" className="attest-secondary" disabled={Boolean(m.busy)} onClick={() => void m.resume(item)}>
-        {item.stage === "completed" ? "Open report" : terminal.includes(item.stage) ? "View details" : "Resume"}
+        {item.stage === "completed" ? "Open report" : terminal.includes(item.stage) ? "View attempt" : "Resume"}
       </button>
     </li>)}</ul>
     {m.next && <button type="button" className="attest-secondary" disabled={Boolean(m.busy)} onClick={() => void m.openHistory(m.next!)}>Load more</button>}
@@ -320,8 +196,8 @@ function App() {
     <main className="attest-main">
       <section className="attest-hero">
         <span className="eyebrow">ATTESTDNS BY PULSE x402</span>
-        <h1>Verify what a source said.</h1>
-        <p>Check a website’s HTTPS connection, or turn a public API response into a readable report. Paid reports include the selected findings, observation time, and original Primus proof.</p>
+        <h1>Get evidence from a website or API.</h1>
+        <p>Choose what to verify and pay once in Base USDC. Get a readable report with findings, proof of payment, and verifiable source evidence when available.</p>
       </section>
       {m.wallet && m.chain && Number(m.chain) !== 8453 && <div className="attest-error" role="status">
         <span>Use Base to pay for a report with USDC.</span>

@@ -81,7 +81,7 @@ export async function buyerFixture(context: TestContext, options: { hold?: boole
         sourceValidation: sourceValidationSchema.parse({ policyVersion: source.policyVersion, requestHash: source.requestHash,
           dnssec: source.dnssec, validatedAt: source.validatedAt, destinationExpiresAt: source.destinationExpiresAt, addressFamilies: [4] }), startedAt: now, completedAt: now };
     } },
-    settlement: { settle: async checked => { counts.settlements++; payment = checked; return { transaction: paymentResult().transaction }; },
+    settlement: { checkpoint: async () => "73353419", settle: async checked => { counts.settlements++; payment = checked; return { transaction: paymentResult().transaction }; },
       reconcile: async () => payment ? paymentResult() : null } });
   const inner = createApp({ service, sessions: createWalletSessions(store, "https://ai-pulse.tech"), sourcePolicy: policy,
     catalog: { apiVersion, product: productName, templates: [], paymentNetworks: ["eip155:8453"], verifierNetworks: ["eip155:8453"], operations: ["reveal", "equals", "gte"], dynamicUrlsAvailable: true } });

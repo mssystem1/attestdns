@@ -1,3 +1,44 @@
+import type { WebsiteCheck } from "./contracts.js";
+
+export const dataReports = [
+  { id: "github", title: "GitHub service status", detail: "Record the status message GitHub published.",
+    url: "https://www.githubstatus.com/api/v2/status.json", label: "GitHub service status", path: "$.status.description" },
+  { id: "okx", title: "OKX server time", detail: "Record the UTC time returned by OKX.",
+    url: "https://www.okx.com/api/v5/public/time", label: "OKX server time (UTC)", path: "$.data[0].ts" },
+  { id: "sample", title: "PULSE sample data", detail: "Try the workflow with a sample service status.",
+    url: "https://www.ai-pulse.tech/attestdns/example-data.json", label: "Sample service status", path: "$.status" },
+] as const;
+
+export type DataReportId = (typeof dataReports)[number]["id"];
+export interface ReportPayment { transaction: string; amount: string; network: string; blockNumber?: string }
+export interface ReportFinding {
+  key: string;
+  label: string;
+  result: string;
+  value?: string | null;
+  path?: string;
+  outcome: "observed" | "matched" | "met_minimum" | "unavailable";
+  operation?: string;
+  expected?: string | null;
+  requestedUnit?: string | null;
+  exactValueHidden?: boolean;
+}
+export interface VerificationReport {
+  reportVersion: string;
+  id: string;
+  kind: "website" | "data";
+  title: string;
+  sourceUrl: string;
+  observedAt: string;
+  completedAt: string;
+  status: "verified" | "unverified" | "observed" | "unavailable";
+  summary: string;
+  findings: ReportFinding[];
+  evidence: { requestHash: string; verification?: ReportInput["verification"]; payment: ReportPayment;
+    receiptPath?: string; website?: WebsiteCheck; errorCode?: string };
+  scope: string;
+}
+
 export interface ReportInput {
   id: string;
   requestHash: string;
@@ -10,7 +51,7 @@ export interface ReportInput {
   proof: { timestamp?: unknown; request?: unknown };
   claims: Array<{ name: string; operation: string; value?: string; assertion?: string }>;
   verification: { network: string; verifier: string; blockNumber: string; valid: boolean };
-  payment: { transaction: string; amount: string; network: string };
+  payment: ReportPayment;
 }
 
 export function fieldLabel(path: string) {
@@ -20,14 +61,19 @@ export function fieldLabel(path: string) {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-export function verificationReport(receipt: ReportInput) {
+export function verificationReport(receipt: ReportInput): VerificationReport {
   const source = receipt.proof.request as { url?: string } | undefined;
   const sourceUrl = source?.url ?? receipt.request.targetUrl ?? "";
   const findings = receipt.claims.map(claim => {
     const requested = receipt.request.claims?.find(item => item.name === claim.name);
     const path = requested?.path ?? receipt.request.parsePath ?? "$";
-    const label = fieldLabel(path);
-    let result = "The source reported " + JSON.stringify(claim.value ?? "") + ".";
+    const preset = dataReports.find(item => item.url === sourceUrl && item.path === path);
+    const label = preset?.label ?? fieldLabel(path);
+    let displayed = claim.value;
+    if (preset?.id === "okx" && claim.operation === "reveal" && /^\d{13}$/.test(claim.value ?? "")) {
+      displayed = new Date(Number(claim.value)).toISOString().replace("T", " ").replace("Z", " UTC");
+    }
+    let result = "The source reported " + JSON.stringify(displayed ?? "") + ".";
     let outcome: "observed" | "matched" | "met_minimum" = "observed";
     if (claim.operation === "equals") {
       result = "The source value matches " + JSON.stringify(requested?.value ?? "") + ".";
@@ -38,14 +84,14 @@ export function verificationReport(receipt: ReportInput) {
     }
     return {
       key: claim.name, label, path, outcome, result, operation: claim.operation,
-      value: claim.operation === "reveal" ? claim.value : null,
+      value: claim.operation === "reveal" ? displayed : null,
       expected: requested?.value ?? null, requestedUnit: requested?.unit ?? null,
       exactValueHidden: claim.operation === "gte",
     };
   });
   const proofTime = typeof receipt.proof.timestamp === "number" ? new Date(receipt.proof.timestamp) : null;
   return {
-    reportVersion: "1.0.0", id: receipt.id, title: "Verified data report", sourceUrl,
+    reportVersion: "1.0.0", id: receipt.id, kind: "data", title: "Verified data report", sourceUrl,
     observedAt: proofTime && Number.isFinite(proofTime.getTime()) ? proofTime.toISOString() : receipt.completedAt,
     completedAt: receipt.completedAt, status: receipt.verification.valid ? "verified" : "unverified",
     summary: findings.length === 1 ? findings[0]!.label + ": " + findings[0]!.result
@@ -58,7 +104,44 @@ export function verificationReport(receipt: ReportInput) {
     scope: "This report records what the source returned at the time shown. Use the original proof to verify those findings independently.",
   };
 }
-export type VerificationReport = ReturnType<typeof verificationReport>;
+export function websiteResponse(status: number, format: WebsiteCheck["responseType"]) {
+  if (format === "redirect") return "The server returned a redirect";
+  if (status === 401 || status === 403) return "The server denied access from AttestDNS";
+  if (status >= 400) return "The server returned an error";
+  if (format === "webpage") return "The server returned a webpage";
+  if (format === "json") return "The server returned a JSON response";
+  return "The server responded";
+}
+
+export function connectionReport(input: { id: string; kind: "website" | "data"; sourceUrl: string; completedAt: string;
+  requestHash: string; payment: ReportPayment; website?: WebsiteCheck; error?: { code: string; message: string } }): VerificationReport {
+  const { website, error, kind, completedAt } = input;
+  const findings: ReportFinding[] = [];
+  if (website) {
+    findings.push({ key: "https", label: "HTTPS identity", outcome: "observed",
+      result: "A valid certificate was presented for " + website.hostname + (website.tlsProtocol ? " over " + website.tlsProtocol : "") + "." });
+    findings.push({ key: "response", label: "Website response", outcome: "observed",
+      result: websiteResponse(website.status, website.responseType) + " (HTTP " + website.status + ")" +
+        (website.redirectHost ? " to " + website.redirectHost : "") + "." });
+    findings.push({ key: "dnssec", label: "DNS record integrity", outcome: "observed", result: website.dnssec === "secure"
+      ? "The resolver validated the DNS answer with DNSSEC." : website.dnssec === "insecure"
+        ? "The resolver returned an unsigned DNS answer." : "The resolver could not determine DNSSEC status." });
+    if (website.certificateExpiresAt) findings.push({ key: "expiry", label: "Certificate expiry", outcome: "observed",
+      result: "The observed certificate expires on " + website.certificateExpiresAt.slice(0, 10) + " (UTC)." });
+  } else {
+    findings.push({ key: "source", label: kind === "website" ? "Connection check" : "Data verification", outcome: "unavailable",
+      result: error?.message ?? "The source check could not be completed." });
+  }
+  return {
+    reportVersion: "1.0.0", id: input.id, kind, sourceUrl: website?.url ?? input.sourceUrl,
+    title: kind === "website" ? "Website connection report" : "Data verification report",
+    observedAt: website?.checkedAt ?? completedAt, completedAt, status: website ? "observed" : "unavailable", findings,
+    summary: website ? websiteResponse(website.status, website.responseType) + " (HTTP " + website.status + ")." : findings[0]!.result,
+    evidence: { requestHash: input.requestHash, payment: input.payment, website, errorCode: error?.code },
+    scope: website ? "AttestDNS recorded the DNS answer, TLS certificate and HTTP response from its own connection at the time shown. The Base transaction records payment."
+      : "The report records the check outcome and the confirmed Base payment. Source evidence is available when the check succeeds.",
+  };
+}
 
 export function reportMarkdown(report: VerificationReport) {
   const escape = (value: string) => value.replace(/[\\*{}\[\]<>#|!]/g, "\\$&").replace(/[\r\n]+/g, " ");
@@ -66,10 +149,12 @@ export function reportMarkdown(report: VerificationReport) {
     "# " + report.title, "", "Report ID " + escape(report.id), "Source " + escape(report.sourceUrl),
     "Observed " + report.observedAt, "", "## Findings", "",
     ...report.findings.map(item => "- **" + escape(item.label) + "**. " + escape(item.result) +
-      (item.exactValueHidden ? " The exact value is private." : "") + " Field " + escape(item.path) + "."),
+      (item.exactValueHidden ? " The exact value is private." : "") + (item.path ? " Field " + escape(item.path) + "." : "")),
     "", "## Evidence", "",
-    "Primus verifier " + escape(report.evidence.verification.verifier) + " on " + escape(report.evidence.verification.network),
-    "Verification block " + escape(report.evidence.verification.blockNumber),
+    ...(report.evidence.verification ? ["Primus verifier " + escape(report.evidence.verification.verifier) + " on " + escape(report.evidence.verification.network),
+      "Verification block " + escape(report.evidence.verification.blockNumber)] : []),
+    ...(report.evidence.website?.certificateFingerprint ? ["Certificate SHA-256 " + escape(report.evidence.website.certificateFingerprint)] : []),
+    ...(report.evidence.errorCode ? ["Check outcome " + escape(report.evidence.errorCode)] : []),
     "Payment transaction " + escape(report.evidence.payment.transaction),
     "Request hash " + escape(report.evidence.requestHash), "", report.scope, "",
   ].join("\n");

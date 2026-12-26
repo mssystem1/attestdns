@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { encodePaymentRequiredHeader } from "@x402/core/http";
 import { createBuyerClient, type BuyerOptions } from "./buyer.js";
 import { BuyerError, buyerReceiptSchema, type BuyerState } from "./contracts.js";
-import { verifyBuyerReceipt, verifyBuyerPayment } from "./verifyReceipt.js";
+import { verifyBuyerReceipt, verifyBuyerPayment, verifyBuyerReport } from "./verifyReceipt.js";
 import { buyerFixture, buyerRpc, nativePaymentRpcReceipt, memoryBuyerJournal } from "../testing/buyerFixture.js";
 
 const code = (expected: string) => (error: unknown) => error instanceof BuyerError && error.code === expected;
@@ -47,7 +47,7 @@ test("buyer HTTP E2E: lost paid response and process recovery reuse the original
   const client = createBuyerClient({ ...options(f), timeoutMs: 80 }, { allowLocalHttp: true, fetch: fetcher, verifyReceipt: verifier(f) });
   await assert.rejects(client.purchase(f.request), code("buyer_pending"));
   assert.equal(dropped, true); assert.equal((await f.journal.load())?.phase, "authorized");
-  assert.deepEqual(f.counts, { signatures: 1, proofs: 1, settlements: 0 }); f.release();
+  assert.deepEqual(f.counts, { signatures: 1, proofs: 1, settlements: 1 }); f.release();
   const recovered = await createBuyerClient({ ...options(f), signer: undefined }, { allowLocalHttp: true, verifyReceipt: verifier(f) }).resume();
   assert.equal(recovered.receipt.id, (await f.journal.load())?.quote?.jobId);
   assert.deepEqual(f.counts, { signatures: 1, proofs: 1, settlements: 1 });
@@ -140,13 +140,15 @@ test("an interrupted signer is not invoked again when the journal is resumed", a
   assert.equal(attempts, 1); assert.equal(f.counts.proofs, 0);
 });
 
-test("a stopped job and changed request never cause an automatic second purchase", async context => {
+test("an unavailable paid data report is recovered without another purchase", async context => {
   const f = await buyerFixture(context, { failProof: true });
-  const client = createBuyerClient(options(f), { allowLocalHttp: true });
-  await assert.rejects(client.purchase(f.request), code("buyer_job_failed"));
-  await assert.rejects(client.purchase(f.request), code("buyer_job_failed"));
+  const client = createBuyerClient(options(f), { allowLocalHttp: true, verifyReport: (state, report) => verifyBuyerReport(state, report, [f.rpc.url]) });
+  const purchase = await client.purchase(f.request);
+  assert.equal(purchase.report.status, "unavailable"); assert.equal(purchase.receipt, null);
+  assert.equal(purchase.verification.paymentVerified, true);
+  assert.deepEqual((await client.resume()).report, purchase.report);
   await assert.rejects(client.purchase({ ...f.request, targetUrl: "https://example.com/another" }), code("buyer_request_changed"));
-  assert.deepEqual(f.counts, { signatures: 1, proofs: 1, settlements: 0 });
+  assert.deepEqual(f.counts, { signatures: 1, proofs: 1, settlements: 1 });
 });
 
 test("buyer independently verifies the original live Primus signature during archived receipt recovery", async context => {

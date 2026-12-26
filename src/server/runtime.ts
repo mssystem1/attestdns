@@ -20,7 +20,7 @@ export async function createRuntime(configuration = readConfiguration(), options
   const sourcePolicy = new SourcePolicy();
   const engine = createPublicProofEngine({ credentials: configuration.primus, verifiers: configuration.verifiers, sourcePolicy });
   const inspector = createSourceInspector();
-  const service = createAttestationService({ store, engine, sourcePolicy, inspectSource: inspector, checkSource: inspector.check, payment: configuration.basePayment,
+  const service = createAttestationService({ store, engine, sourcePolicy, inspectSource: inspector, observeWebsite: inspector.observe, payment: configuration.basePayment,
     verifyPayment: createCdpAuthorizationVerifier(configuration.basePayment), settlement: createBaseSettlement(configuration.basePayment) });
   const sessions = createWalletSessions(store, configuration.basePayment.publicOrigin);
   return createApp({ service, sessions, sourcePolicy, ...options, origin: configuration.basePayment.publicOrigin, catalog: {

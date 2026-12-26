@@ -1,27 +1,29 @@
 import { randomBytes } from "node:crypto";
 import { encodePaymentResponseHeader } from "@x402/core/http";
 import type { Hex } from "viem";
-import { requestedClaims, verifyRequestSchema, type VerifyRequest } from "../shared/contracts.js";
-import type { CheckSource, InspectSource } from "./sourcePreview.js";
+import { requestedClaims, type VerifyRequest, type WebsiteCheck } from "../shared/contracts.js";
+import { connectionReport, verificationReport } from "../shared/report.js";
+import type { InspectSource, ObserveWebsite } from "./sourcePreview.js";
 import { basePaymentChallenge, createBasePaymentQuote, paymentResourceUrl, verifyBasePayment, BasePaymentError, type BasePaymentQuote, type BasePaymentVerification, type VerifyBaseAuthorization } from "./basePayment.js";
 import type { BasePaymentConfiguration } from "./paymentConfig.js";
 import type { PublicProofEngine, VerifiedPublicProof } from "./publicProofEngine.js";
 import { ProofExecutionError } from "./publicProofProtocol.js";
 import { SourcePolicy, SourcePolicyError } from "./sourcePolicy.js";
-import { capability, digest, type JournalStore } from "./journalStore.js";
-import type { CheckedSettlement, SettlementAdapter } from "./baseSettlement.js";
+import { capability, digest, JournalError, type JournalStore } from "./journalStore.js";
+import { SettlementUncertainError, type CheckedSettlement, type SettlementAdapter } from "./baseSettlement.js";
 
 const retention = 365 * 24 * 3600;
-type Stage = "payment_authorized" | "proving" | "verifying" | "settling" | "reconciling" | "completed" | "failed" | "cancelled";
+type Stage = "payment_authorized" | "checking" | "proving" | "verifying" | "settling" | "reconciling" | "completed" | "failed" | "cancelled";
 export interface AttestationJob {
   revision: number; id: string; stage: Stage; sourceHost: string; owner: string;
   request: VerifyRequest; quote: BasePaymentQuote; recoveryDigest: string;
   createdAt: number; updatedAt: number; payment?: BasePaymentVerification;
   lease?: { token: string; until: number }; result?: VerifiedPublicProof;
+  prepaid?: true; website?: WebsiteCheck;
   settlement?: CheckedSettlement; transaction?: Hex; settlementFromBlock?: string;
   error?: { code: string; message: string; retryable: boolean };
 }
-interface QuoteRecord { quote: BasePaymentQuote; recoveryDigest: string; jobId: string; preflightChecked?: true }
+interface QuoteRecord { quote: BasePaymentQuote; recoveryDigest: string; jobId: string; preflightChecked?: true; prepaid?: true }
 export class AttestationAccessError extends Error {
   constructor(readonly status = 404) { super("This job is unavailable to the current wallet or recovery token."); this.name = "AttestationAccessError"; }
 }
@@ -34,7 +36,7 @@ const tokenPattern = /^[A-Za-z0-9_-]{43}$/;
 export function createAttestationService(options: {
   store: JournalStore; payment: BasePaymentConfiguration; verifyPayment: VerifyBaseAuthorization;
   inspectSource: InspectSource;
-  checkSource?: CheckSource;
+  observeWebsite?: ObserveWebsite;
   settlement: SettlementAdapter; engine: PublicProofEngine; sourcePolicy?: SourcePolicy; now?: () => number;
 }) {
   const { store } = options; const now = options.now ?? Date.now;
@@ -59,16 +61,33 @@ export function createAttestationService(options: {
   function summary(job: AttestationJob) {
     return { id: job.id, stage: job.stage, sourceHost: job.sourceHost, createdAt: new Date(job.createdAt).toISOString(),
       updatedAt: new Date(job.updatedAt).toISOString(), retryable: job.stage === "reconciling" || (job.stage !== "completed" && job.stage !== "failed" && job.stage !== "cancelled"),
-      paymentState: job.stage === "completed" ? "settled" : ["settling", "reconciling"].includes(job.stage) ? "unknown" : "authorized",
-      error: job.error, pollUrl: "/attestdns/api/jobs/" + job.id, receiptUrl: "/attestdns/api/jobs/" + job.id + "/receipt" };
+      paymentState: job.settlement ? "settled" : ["settling", "reconciling"].includes(job.stage) ? "unknown" : "authorized",
+      error: job.error, pollUrl: "/attestdns/api/jobs/" + job.id, receiptUrl: "/attestdns/api/jobs/" + job.id + "/receipt",
+      reportUrl: "/attestdns/api/jobs/" + job.id + "/report", reportType: job.request.reportType ?? "data",
+      reportStatus: job.stage === "completed" ? (job.result ? "verified" : job.website ? "observed" : "unavailable") : undefined };
+  }
+  function originalReceipt(job: AttestationJob) {
+    if (job.stage !== "completed" || !job.result || !job.settlement) return null;
+    return { apiVersion: "1.0.0", product: "AttestDNS by PULSE x402", id: job.id, request: job.request,
+      requestHash: job.quote.requestHash, proof: job.result.proof, claims: job.result.claims, verification: job.result.verification,
+      observations: { source: job.result.sourceValidation, response: job.result.response }, payment: job.settlement,
+      createdAt: new Date(job.createdAt).toISOString(), completedAt: new Date(job.updatedAt).toISOString(),
+      paymentResponseHeader: encodePaymentResponseHeader(job.settlement) };
+  }
+  function checkAuthorizationTime(job: AttestationJob) {
+    const payload = job.payment?.paymentPayload.payload as { authorization?: { validBefore?: string } } | undefined;
+    if (!payload?.authorization?.validBefore || BigInt(payload.authorization.validBefore) <= BigInt(Math.floor(now() / 1000))) {
+      throw new BasePaymentError("payment_authorization_expired");
+    }
   }
   async function settle(job: AttestationJob) {
     const payment = job.payment;
-    if (!job.result || !job.settlementFromBlock || !payment) throw new AttestationConflictError();
+    if ((!job.prepaid && !job.result) || !job.settlementFromBlock || !payment) throw new AttestationConflictError();
     let checked: CheckedSettlement | null = null;
     // Once a settlement was attempted, consult the chain before resubmitting the same authorization.
-    if (job.stage === "reconciling") checked = await options.settlement.reconcile(payment, job.settlementFromBlock, job.transaction);
+    if (job.stage === "reconciling" || job.stage === "settling") checked = await options.settlement.reconcile(payment, job.settlementFromBlock, job.transaction);
     if (!checked) {
+      checkAuthorizationTime(job);
       job = await update(job, { stage: "settling", error: undefined });
       try {
         const sent = await options.settlement.settle(payment);
@@ -78,7 +97,8 @@ export function createAttestationService(options: {
     }
     if (!checked) throw new Error("unconfirmed_settlement");
     if (checked.network !== job.quote.requirements.network || checked.payer.toLowerCase() !== job.owner || checked.amount !== job.quote.requirements.amount) throw new Error("unconfirmed_settlement");
-    return update(job, { stage: "completed", settlement: checked, payment: undefined, lease: undefined, error: undefined });
+    return update(job, { stage: job.prepaid ? (job.request.reportType === "website" ? "checking" : "proving") : "completed",
+      settlement: checked, payment: undefined, lease: job.prepaid ? job.lease : undefined, error: undefined });
   }
   async function run(id: string) {
     let job = await read(id);
@@ -89,9 +109,25 @@ export function createAttestationService(options: {
     const controller = new AbortController(); controllers.set(id, controller);
     try {
       await store.index(job.owner, job.id, job.createdAt);
+      if (job.prepaid && !job.settlement) {
+        if (!job.settlementFromBlock) {
+          checkAuthorizationTime(job);
+          job = await update(job, { settlementFromBlock: await options.settlement.checkpoint() });
+        }
+        job = await settle(job);
+      }
+      if (job.request.reportType === "website") {
+        if (!job.settlement || !options.observeWebsite) throw new SourcePolicyError("source_connection_failed", 503);
+        const source = await policy.prepare(job.request, controller.signal);
+        if (source.requestHash !== job.quote.requestHash) throw new BasePaymentError("payment_request_changed");
+        const website = await options.observeWebsite(source);
+        const current = await read(id);
+        if (current.lease?.token !== token) return;
+        await update(current, { stage: "completed", website, lease: undefined, error: undefined });
+        return;
+      }
       if (!job.result) {
-        const payload = job.payment?.paymentPayload.payload as { authorization?: { validBefore?: string } } | undefined;
-        if (!payload?.authorization?.validBefore || BigInt(payload.authorization.validBefore) <= BigInt(Math.floor(now() / 1000))) throw new BasePaymentError("payment_authorization_expired");
+        if (!job.prepaid) checkAuthorizationTime(job);
         job = await update(job, { stage: "proving", error: undefined });
         const result = await options.engine.execute(job.request, { jobId: job.id, expectedRequestHash: job.quote.requestHash, verifiedOwner: job.owner, signal: controller.signal,
           onStage: async stage => {
@@ -101,32 +137,33 @@ export function createAttestationService(options: {
           } });
         const current = await read(id);
         if (current.stage === "cancelled" || current.lease?.token !== token) return;
+        if (current.prepaid) {
+          await update(current, { result, stage: "completed", lease: undefined, error: undefined });
+          return;
+        }
         job = await update(current, { result, settlementFromBlock: result.verification.blockNumber, stage: "settling" });
       }
       await settle(job);
     } catch (error) {
       const current = await read(id);
       if (current.stage === "cancelled" || current.lease?.token !== token) return;
-      if (current.result) {
+      if (error instanceof JournalError || error instanceof AttestationConflictError) throw error;
+      const known = error instanceof ProofExecutionError || error instanceof SourcePolicyError || error instanceof BasePaymentError;
+      if (current.settlement) {
+        await update(current, { stage: "completed", lease: undefined, error: { code: known ? error.code : "report_observation_unavailable",
+          message: known ? error.message : "The service could not complete the source check.", retryable: false } });
+      } else if (current.result || (["settling", "reconciling"].includes(current.stage) && !(error instanceof BasePaymentError))) {
         await update(current, { stage: "reconciling", lease: undefined,
-          error: { code: "payment_confirmation_pending", message: "Payment confirmation is pending. Resume this job; do not make a new payment.", retryable: true } });
+          error: { code: "payment_confirmation_pending", message: "Payment confirmation is pending. Resume this job to check the same payment.", retryable: true } });
+      } else if (error instanceof SettlementUncertainError) {
+        await update(current, { lease: undefined, error: { code: "payment_network_unavailable", message: "Base is temporarily unavailable. Resume this job to retry payment confirmation.", retryable: true } });
       } else {
-        const known = error instanceof ProofExecutionError || error instanceof SourcePolicyError || error instanceof BasePaymentError;
         await update(current, { stage: "failed", payment: undefined, lease: undefined, error: { code: known ? error.code : "attestation_failed",
-          message: known ? error.message : "Attestation could not be completed. No payment settlement was requested.", retryable: false } });
+          message: known ? error.message : "The job stopped before a confirmed payment.", retryable: false } });
       }
     } finally { if (controllers.get(id) === controller) controllers.delete(id); }
   }
   return {
-    async checkSource(targetUrl: string) {
-      if (!options.checkSource) throw new SourcePolicyError("source_connection_failed", 503);
-      const request = verifyRequestSchema.parse({ targetUrl, parsePath: "$", recipient: "0x1111111111111111111111111111111111111111" });
-      return options.checkSource(await policy.prepare(request));
-    },
-    async preview(targetUrl: string) {
-      const request = verifyRequestSchema.parse({ targetUrl, parsePath: "$", recipient: "0x1111111111111111111111111111111111111111" });
-      return options.inspectSource(await policy.prepare(request));
-    },
     async request(request: VerifyRequest, input: { idempotencyKey?: string; recoveryToken?: string; quoteId?: string; paymentHeader?: string; marketplace?: boolean }) {
       const idem = input.idempotencyKey ?? capability();
       const recovery = input.recoveryToken ?? capability();
@@ -143,12 +180,13 @@ export function createAttestationService(options: {
           return { status: 202 as const, job: summary(existing), recoveryToken: recovery, run: () => run(existing.id) };
         }
       }
+      if (request.reportType === "website" && !options.observeWebsite) throw new SourcePolicyError("source_connection_failed", 503);
       let source = await policy.prepare(request);
       if (record && record.quote.requestHash !== source.requestHash) throw new BasePaymentError("payment_request_changed");
       if (record && input.quoteId && input.quoteId !== record.quote.id) throw new BasePaymentError("payment_quote_invalid");
       if (record && record.quote.expiresAt <= now()) throw new BasePaymentError("payment_quote_expired");
       if (!record && input.paymentHeader) throw new BasePaymentError("payment_quote_invalid");
-      if (!record?.preflightChecked) {
+      if (!record?.preflightChecked && request.reportType !== "website") {
         await options.inspectSource(source, requestedClaims(request));
         // The free source read can outlive a short DNS TTL. Refresh before signing a quote.
         if (source.destinationExpiresAt <= now()) {
@@ -158,7 +196,7 @@ export function createAttestationService(options: {
         }
       }
       if (!record) {
-        record = { quote: createBasePaymentQuote(options.payment, source, idem, now(), input.marketplace), recoveryDigest: digest(recovery), jobId: "att_" + randomBytes(16).toString("hex"), preflightChecked: true };
+        record = { quote: createBasePaymentQuote(options.payment, source, idem, now(), input.marketplace), recoveryDigest: digest(recovery), jobId: "att_" + randomBytes(16).toString("hex"), preflightChecked: true, prepaid: true };
         if (!await store.create(quoteKey(idem), record, 900)) {
           const old = await store.get<QuoteRecord>(quoteKey(idem));
           if (!old || old.recoveryDigest !== record.recoveryDigest || old.quote.requestHash !== source.requestHash || old.quote.resource.url !== resource) throw new AttestationConflictError();
@@ -170,7 +208,7 @@ export function createAttestationService(options: {
       const payment = await verifyBasePayment({ quote: record.quote, source, idempotencyKey: idem, paymentHeader: input.paymentHeader }, options.verifyPayment);
       const job: AttestationJob = { revision: 0, id: record.jobId, stage: "payment_authorized", sourceHost: source.hostname,
         owner: payment.payer, request: structuredClone(request), quote: record.quote, recoveryDigest: digest(recovery),
-        createdAt: now(), updatedAt: now(), payment };
+        createdAt: now(), updatedAt: now(), payment, prepaid: record.prepaid };
       const claimed = await store.claim(key(job.id), job, "authorization:" + payment.authorizationId, retention);
       if (claimed && claimed !== key(job.id)) throw new AttestationConflictError();
       const stored = await read(job.id);
@@ -180,20 +218,25 @@ export function createAttestationService(options: {
     },
     async job(id: string, access: { recoveryToken?: string; wallet?: string }) { return summary(await authorize(id, access)); },
     async receipt(id: string, access: { recoveryToken?: string; wallet?: string }) {
+      return originalReceipt(await authorize(id, access));
+    },
+    async deliverable(id: string, access: { recoveryToken?: string; wallet?: string }) {
       const job = await authorize(id, access);
-      if (job.stage !== "completed" || !job.result || !job.settlement) return null;
-      return { apiVersion: "1.0.0", product: "AttestDNS by PULSE x402", id: job.id, request: job.request,
-        requestHash: job.quote.requestHash, proof: job.result.proof, claims: job.result.claims, verification: job.result.verification,
-        observations: { source: job.result.sourceValidation, response: job.result.response }, payment: job.settlement,
-        createdAt: new Date(job.createdAt).toISOString(), completedAt: new Date(job.updatedAt).toISOString(),
-        paymentResponseHeader: encodePaymentResponseHeader(job.settlement) };
+      const receipt = originalReceipt(job);
+      const paymentResponseHeader = job.settlement && encodePaymentResponseHeader(job.settlement);
+      const report = job.stage === "completed" && job.settlement ? (receipt ? verificationReport(receipt) : connectionReport({
+        id: job.id, kind: job.request.reportType ?? "data", sourceUrl: job.request.targetUrl ?? job.sourceHost,
+        completedAt: new Date(job.updatedAt).toISOString(), requestHash: job.quote.requestHash, payment: job.settlement,
+        website: job.website, error: job.error,
+      })) : null;
+      return { job: summary(job), report, receipt, paymentResponseHeader };
     },
     async resume(id: string, access: { recoveryToken?: string; wallet?: string }) {
       const job = await authorize(id, access); return { job: summary(job), run: () => run(job.id) };
     },
     async cancel(id: string, access: { recoveryToken?: string; wallet?: string }) {
       let job = await authorize(id, access);
-      if (["settling", "reconciling", "completed"].includes(job.stage) || job.result) throw new AttestationConflictError();
+      if (["settling", "reconciling", "completed"].includes(job.stage) || job.result || job.settlement) throw new AttestationConflictError();
       if (job.stage === "cancelled" || job.stage === "failed") return summary(job);
       job = await update(job, { stage: "cancelled", payment: undefined, lease: undefined }); controllers.get(id)?.abort(); return summary(job);
     },

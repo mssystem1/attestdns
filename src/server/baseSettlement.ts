@@ -7,6 +7,7 @@ import { createCdpAuthHeaders } from "./pulseCdpAuth.js";
 
 export interface CheckedSettlement { success: true; network: "eip155:8453"; payer: string; transaction: Hex; amount: string; blockNumber: string }
 export interface SettlementAdapter {
+  checkpoint(): Promise<string>;
   settle(payment: BasePaymentVerification): Promise<{ transaction?: Hex }>;
   reconcile(payment: BasePaymentVerification, fromBlock: string, transaction?: Hex): Promise<CheckedSettlement | null>;
 }
@@ -40,6 +41,14 @@ export function createBaseSettlement(configuration: BaseProviderConfiguration, o
       transaction, amount: authorization.value, blockNumber: receipt.blockNumber.toString() } : null;
   }
   return {
+    async checkpoint() {
+      for (const client of clients) {
+        try {
+          if (await client.getChainId() === 8453) return (await client.getBlockNumber()).toString();
+        } catch { /* Try the configured fallback before starting settlement. */ }
+      }
+      throw new SettlementUncertainError();
+    },
     async settle(payment) {
       try {
         const headers = (await auth()).settle;

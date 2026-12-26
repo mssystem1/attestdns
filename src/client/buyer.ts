@@ -5,10 +5,10 @@ import { ExactEvmScheme } from "@x402/evm/exact/client";
 import { z } from "zod";
 import { jobSchema, verifyRequestSchema, walletAddressSchema, type VerifyRequest } from "../shared/contracts.js";
 import { canonicalSourceUrl } from "../server/sourcePolicy.js";
-import { BuyerError, buyerApiBase, buyerProtocolSchema, buyerReceiptSchema, nativeBaseUsdc, sameAddress,
-  usdcAtomic, type BuyerQuote, type BuyerReceipt, type BuyerState } from "./contracts.js";
+import { BuyerError, buyerApiBase, buyerProtocolSchema, buyerReceiptSchema, buyerReportSchema, nativeBaseUsdc, sameAddress,
+  usdcAtomic, type BuyerQuote, type BuyerReceipt, type BuyerReport, type BuyerState } from "./contracts.js";
 import type { BuyerJournal } from "./journal.js";
-import { defaultBuyerRpcs, verifyBuyerReceipt, type BuyerVerification } from "./verifyReceipt.js";
+import { defaultBuyerRpcs, verifyBuyerReceipt, verifyBuyerReport, type BuyerVerification } from "./verifyReceipt.js";
 import { verificationReport, type VerificationReport } from "../shared/report.js";
 
 export type BuyerSigner = ConstructorParameters<typeof ExactEvmScheme>[0];
@@ -17,7 +17,8 @@ export interface BuyerOptions {
   rpcUrls?: readonly string[]; timeoutMs?: number; requestTimeoutMs?: number; pollMs?: number;
   onStage?: (jobId: string, stage: string) => void;
 }
-export interface BuyerResult { receipt: BuyerReceipt; verification: BuyerVerification; report: VerificationReport }
+export type BuyerResult = { receipt: BuyerReceipt; verification: BuyerVerification; report: VerificationReport }
+  | { receipt: null; verification: { paymentVerified: true }; report: VerificationReport };
 const token = () => randomBytes(32).toString("base64url");
 const quoteBodySchema = buyerProtocolSchema.extend({
   quote: z.object({ id: z.string().regex(/^attq_[a-f0-9]{32}$/), jobId: z.string().regex(/^att_[a-f0-9]{32}$/),
@@ -33,6 +34,7 @@ const authorizationSchema = z.object({
 /** Standalone buyer. Only a buyer signer, pinned merchant, budget and private journal are required. */
 export function createBuyerClient(options: BuyerOptions, dependencies: {
   fetch?: typeof fetch; verifyReceipt?: (state: BuyerState, receipt: BuyerReceipt) => Promise<BuyerVerification>;
+  verifyReport?: (state: BuyerState, report: BuyerReport) => Promise<{ paymentVerified: true }>;
   /** Local HTTP fixtures only. The CLI always requires HTTPS. */ allowLocalHttp?: boolean;
 } = {}) {
   let apiBase: string; let maxAmount: string;
@@ -53,6 +55,7 @@ export function createBuyerClient(options: BuyerOptions, dependencies: {
   } catch { throw new BuyerError("buyer_configuration_invalid"); }
   const fetcher = dependencies.fetch ?? fetch;
   const verify = dependencies.verifyReceipt ?? ((state, receipt) => verifyBuyerReceipt(state, receipt, { rpcUrls }));
+  const verifyReport = dependencies.verifyReport ?? ((state, report) => verifyBuyerReport(state, report, rpcUrls));
   const headers = (state: BuyerState) => ({ "Content-Type": "application/json", "Idempotency-Key": state.idempotencyKey,
     "PULSE-RECOVERY-TOKEN": state.recoveryToken });
 
@@ -112,6 +115,7 @@ export function createBuyerClient(options: BuyerOptions, dependencies: {
       const verification = await verify(state, state.receipt);
       return { receipt: state.receipt, verification, report: verificationReport(state.receipt) };
     }
+    if (state.phase === "completed" && state.report) return { receipt: null, report: state.report, verification: await verifyReport(state, state.report) };
     if (state.phase === "terminal") throw new BuyerError("buyer_job_failed");
     if (state.phase === "signing" && !state.authorizationNonce) throw new BuyerError("buyer_authorization_uncertain");
     if (!state.quote) state = await save({ ...state, quote: await quote(state) });
@@ -165,6 +169,14 @@ export function createBuyerClient(options: BuyerOptions, dependencies: {
           if (job.stage !== previous) { previous = job.stage; try { options.onStage?.(job.id, job.stage); } catch { /* Observers cannot change payment control. */ } }
           if (job.stage === "failed" || job.stage === "cancelled") { await save({ ...state, phase: "terminal", paymentHeader: undefined }); throw new BuyerError("buyer_job_failed"); }
           if (job.stage === "completed") {
+            if (job.reportStatus === "observed" || job.reportStatus === "unavailable") {
+              const result = await call(jobPath + "/report", { headers: headers(state) });
+              const parsed = buyerReportSchema.safeParse(result.data);
+              if (result.response.status !== 200 || !parsed.success) throw new BuyerError("buyer_receipt_invalid");
+              const verification = await verifyReport(state, parsed.data);
+              await save({ ...state, phase: "completed", report: parsed.data, paymentHeader: undefined });
+              return { receipt: null, verification, report: parsed.data };
+            }
             const result = await call(jobPath + "/receipt", { headers: headers(state) });
             if (result.response.status !== 200) throw new BuyerError("buyer_response_invalid");
             const parsed = buyerReceiptSchema.safeParse(result.data);

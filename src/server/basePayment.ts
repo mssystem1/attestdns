@@ -70,7 +70,7 @@ export function createBasePaymentQuote(configuration: BasePaymentConfiguration, 
   });
   return Object.freeze({ id: "attq_" + randomBytes(16).toString("hex"), idempotencyKey, requestHash: source.requestHash,
     recipient: source.recipient, createdAt: now, expiresAt: now + configuration.maxTimeoutSeconds * 1000,
-    resource: Object.freeze({ url: paymentResourceUrl(configuration, marketplace), description: "AttestDNS verified data report with Primus proof", mimeType: "application/json" }),
+    resource: Object.freeze({ url: paymentResourceUrl(configuration, marketplace), description: "AttestDNS source verification report", mimeType: "application/json" }),
     requirements });
 }
 
@@ -91,7 +91,7 @@ export interface BasePaymentVerification {
 export type VerifyBaseAuthorization = (payload: PaymentPayload, requirements: PaymentRequirements,
   options?: { signal?: AbortSignal }) => Promise<VerifyResponse>;
 
-/** No settlement occurs here. The caller must claim the authorization durably and save a verified proof before settlement. */
+/** Verify the reviewed authorization. The coordinator claims its nonce durably before settlement. */
 export async function verifyBasePayment(input: {
   quote: BasePaymentQuote; source: PreparedSource; idempotencyKey: string; paymentHeader: string;
 }, verify: VerifyBaseAuthorization, options: { now?: number; signal?: AbortSignal } = {}): Promise<BasePaymentVerification> {

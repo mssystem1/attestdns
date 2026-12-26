@@ -18,17 +18,24 @@ import { createWalletSessions } from "./walletSession.js";
 import { marketplaceReportPath, marketplaceReportUrl } from "./basePayment.js";
 
 const evidence = JSON.parse(readFileSync(new URL("../../docs/evidence/primus-public-service.json", import.meta.url), "utf8"));
-async function fixture(options: { loseResponse?: boolean; failProof?: boolean } = {}) {
+async function fixture(options: { loseResponse?: boolean; failProof?: boolean; website?: boolean } = {}) {
   const store = createMemoryJournal(); const account = privateKeyToAccount(generatePrivateKey());
-  const request = verifyRequestSchema.parse({ targetUrl: evidence.source, recipient: "0x" + "1".repeat(40), parsePath: "$.title" });
+  const request = verifyRequestSchema.parse({ recipient: "0x" + "1".repeat(40), ...(options.website
+    ? { targetUrl: "https://api.bybit.com/v5/system/status", reportType: "website" } : { targetUrl: evidence.source, parsePath: "$.title" }) });
   const access = { idempotencyKey: capability(), recoveryToken: capability() };
-  let proofs = 0; let settlements = 0; let chainVisible = !options.loseResponse; let authorizations = 0;
+  let proofs = 0; let websiteChecks = 0; let settlements = 0; let chainVisible = !options.loseResponse; let authorizations = 0;
   const policy = new SourcePolicy({ resolve: async () => ({ addresses: [{ address: "8.8.8.8", family: 4, ttl: 30 }], dnssec: "insecure" }) });
   const checked: CheckedSettlement = { success: true, network: "eip155:8453", payer: account.address.toLowerCase(),
     amount: "10000", transaction: "0x" + "a".repeat(64) as `0x${string}`, blockNumber: "73353420" };
   const dependencies = { inspectSource: async () => ({checkedAt: new Date().toISOString(), sourceUrl: "https://example.com", verified: false as const, fields: [{path:"$.status", label:"Status", type:"text" as const, numeric:false}]}), store, payment: fixturePaymentConfiguration, sourcePolicy: policy,
+    observeWebsite: async (source: { url: string; hostname: string }) => {
+      assert.equal(settlements, 1); assert.equal(chainVisible, true); websiteChecks++;
+      return { url: source.url, hostname: source.hostname, checkedAt: new Date().toISOString(), status: 403,
+        responseType: "webpage" as const, dnssec: "insecure" as const, tlsProtocol: "TLSv1.3" };
+    },
     verifyPayment: async () => { authorizations++; return { isValid: true, payer: account.address }; },
     engine: { execute: async (_input, execution) => {
+      assert.equal(settlements, 1); assert.equal(chainVisible, true);
       proofs++; assert.equal(execution.verifiedOwner, account.address.toLowerCase());
       await execution.onStage?.("verifying", new AbortController().signal);
       if (options.failProof) throw new Error("credential=DO_NOT_DISCLOSE");
@@ -36,6 +43,7 @@ async function fixture(options: { loseResponse?: boolean; failProof?: boolean } 
       return structuredClone(evidence) as VerifiedPublicProof;
     } } as PublicProofEngine,
     settlement: {
+      checkpoint: async () => "73353419",
       settle: async () => { settlements++; if (options.loseResponse) throw new Error("lost_response"); return { transaction: checked.transaction }; },
       reconcile: async () => chainVisible && settlements > 0 ? checked : null,
     },
@@ -47,7 +55,7 @@ async function fixture(options: { loseResponse?: boolean; failProof?: boolean } 
   const payload = await client.createPaymentPayload(decodePaymentRequiredHeader(quote.challenge.headers["PAYMENT-REQUIRED"]));
   const paid = { ...access, quoteId: quote.quote.id, paymentHeader: encodePaymentSignatureHeader(payload) };
   return { store, account, request, access, service, dependencies, quote, paid,
-    visible: () => { chainVisible = true; }, counts: () => ({ proofs, settlements, authorizations }) };
+    visible: () => { chainVisible = true; }, counts: () => ({ proofs, settlements, authorizations }), websiteChecks: () => websiteChecks };
 }
 
 test("concurrent retries create one proof and one settlement, with verified payer ownership", async () => {
@@ -67,10 +75,11 @@ test("concurrent retries create one proof and one settlement, with verified paye
   assert.equal(f.counts().proofs, 1); assert.equal(f.counts().settlements, 1);
 });
 
-test("lost settlement response recovers the saved proof after coordinator restart without another charge", async () => {
+test("lost settlement response waits for chain payment before proving and recovers without another charge", async () => {
   const f = await fixture({ loseResponse: true });
   const started = await f.service.request(f.request, f.paid); if (started.status !== 202) throw new Error(); await started.run();
   assert.equal((await f.service.job(f.quote.jobId, f.access)).stage, "reconciling");
+  assert.equal(f.counts().proofs, 0);
   assert.equal(await f.service.receipt(f.quote.jobId, f.access), null);
   f.visible(); const restarted = createAttestationService(f.dependencies);
   await (await restarted.resume(f.quote.jobId, f.access)).run();
@@ -78,13 +87,37 @@ test("lost settlement response recovers the saved proof after coordinator restar
   assert.equal(f.counts().proofs, 1); assert.equal(f.counts().settlements, 1);
 });
 
-test("a proof failure never settles and does not expose private SDK diagnostics", async () => {
+test("a paid proof failure still has an exportable outcome and excludes private diagnostics", async () => {
   const f = await fixture({ failProof: true }); const response = await f.service.request(f.request, f.paid);
   if (response.status !== 202) throw new Error(); await response.run();
   const job = await f.service.job(f.quote.jobId, f.access);
-  assert.equal(job.stage, "failed"); assert.equal(f.counts().settlements, 0);
+  assert.equal(job.stage, "completed"); assert.equal(job.reportStatus, "unavailable"); assert.equal(f.counts().settlements, 1);
   assert.equal(JSON.stringify(job).includes("DO_NOT_DISCLOSE"), false);
   assert.equal(await f.service.receipt(f.quote.jobId, f.access), null);
+  const outcome = await f.service.deliverable(f.quote.jobId, { wallet: f.account.address });
+  assert.equal(outcome.report?.status, "unavailable");
+  assert.equal(outcome.report?.evidence.payment.amount, "10000");
+  assert.equal(JSON.stringify(outcome).includes("DO_NOT_DISCLOSE"), false);
+});
+
+test("a website report records an access refusal after one confirmed payment and reopens in payer history", async () => {
+  const f = await fixture({ website: true });
+  assert.equal(f.websiteChecks(), 0);
+  const started = await f.service.request(f.request, f.paid);
+  assert.equal(started.status, 202);
+  if (started.status !== 202) throw new Error();
+  await Promise.all([started.run(), started.run()]);
+  const outcome = await f.service.deliverable(f.quote.jobId, { wallet: f.account.address });
+  assert.equal(outcome.report?.status, "observed");
+  assert.equal(outcome.report?.evidence.website?.status, 403);
+  assert.equal(outcome.report?.evidence.payment.amount, "10000");
+  assert.ok(outcome.paymentResponseHeader);
+  assert.equal(outcome.receipt, null);
+  assert.equal(f.websiteChecks(), 1);
+  assert.equal(f.counts().settlements, 1);
+  assert.equal(f.counts().proofs, 0);
+  assert.equal((await f.service.history(f.account.address)).jobs[0]?.reportStatus, "observed");
+  await assert.rejects(f.service.deliverable(f.quote.jobId, { wallet: f.request.recipient }), AttestationAccessError);
 });
 
 test("one token authorization cannot be attached to another request or recovery capability", async () => {

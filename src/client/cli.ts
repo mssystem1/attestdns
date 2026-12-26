@@ -59,16 +59,18 @@ export async function runBuyerCli(args = process.argv.slice(2), environment = pr
   const result = flags.has("--resume") ? await client.resume() : await client.purchase(verifyRequestSchema.parse({
     recipient: signer!.address, ...JSON.parse(await readFile(resolve(options.get("--request")!), "utf8")),
   }));
-  if (options.has("--output")) await writeFile(resolve(options.get("--output")!), JSON.stringify(result.receipt, null, 2), { flag: "wx", mode: 0o600 });
+  if (options.has("--output")) await writeFile(resolve(options.get("--output")!), JSON.stringify(result.receipt ?? result.report, null, 2), { flag: "wx", mode: 0o600 });
   if (options.has("--report-output")) {
     const file = resolve(options.get("--report-output")!);
     const contents = file.toLowerCase().endsWith(".json") ? JSON.stringify(result.report, null, 2) : reportMarkdown(result.report);
     await writeFile(file, contents, { flag: "wx", mode: 0o600 });
   }
-  console.log(JSON.stringify({ jobId: result.receipt.id, status: "completed", feeUSDC: formatUnits(BigInt(result.receipt.payment.amount), 6),
-    paymentTransaction: result.receipt.payment.transaction, sdkSignatureValid: result.verification.sdkSignatureValid,
-    paymentVerified: result.verification.paymentVerified, verifier: result.verification.verification.verifier,
-    verificationBlock: result.verification.verification.blockNumber }));
+  const { payment } = result.report.evidence;
+  const proof = "sdkSignatureValid" in result.verification ? result.verification : undefined;
+  console.log(JSON.stringify({ jobId: result.report.id, status: "completed", reportStatus: result.report.status, feeUSDC: formatUnits(BigInt(payment.amount), 6),
+    paymentTransaction: payment.transaction, sdkSignatureValid: proof?.sdkSignatureValid,
+    paymentVerified: result.verification.paymentVerified, verifier: proof?.verification.verifier,
+    verificationBlock: proof?.verification.blockNumber }));
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

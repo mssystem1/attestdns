@@ -34,15 +34,10 @@ export const websiteCheckSchema = z.object({
   dnssec: z.enum(["secure", "insecure", "unavailable"]),
   tlsProtocol: z.string().max(24).optional(),
   certificateExpiresAt: z.string().datetime().optional(),
+  certificateFingerprint: z.string().regex(/^(?:[A-Fa-f0-9]{2}:){31}[A-Fa-f0-9]{2}$/).optional(),
   redirectHost: z.string().max(253).optional(),
 }).strict();
-export const sourceCheckSchema = z.object({
-  website: websiteCheckSchema,
-  preview: sourcePreviewSchema.optional(),
-  reason: z.string().max(512).optional(),
-}).strict();
 export type WebsiteCheck = z.infer<typeof websiteCheckSchema>;
-export type SourceCheck = z.infer<typeof sourceCheckSchema>;
 
 export const claimSchema = z.object({
   name: z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/),
@@ -64,6 +59,7 @@ export const claimSchema = z.object({
 
 export const verifyRequestSchema = z.object({
   targetUrl: z.string().min(1).max(2048).optional(),
+  reportType: z.literal("website").optional(),
   templateId: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/).optional(),
   sourceProfileId: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/).optional(),
   method: z.enum(["GET", "POST"]).default("GET"),
@@ -77,7 +73,12 @@ export const verifyRequestSchema = z.object({
   if (Boolean(request.targetUrl) === Boolean(request.templateId)) {
     context.addIssue({ code: "custom", path: ["targetUrl"], message: "Choose exactly one HTTPS URL or registered template" });
   }
-  if (Boolean(request.parsePath) === Boolean(request.claims)) {
+  if (request.reportType === "website") {
+    if (!request.targetUrl || request.method !== "GET" || request.claims || request.parsePath || request.sourceProfileId ||
+      request.templateId || request.credentialRef || request.verifierNetwork || Object.keys(request.inputs).length) {
+      context.addIssue({ code: "custom", path: ["reportType"], message: "Use a public HTTPS address and recipient for a website report" });
+    }
+  } else if (Boolean(request.parsePath) === Boolean(request.claims)) {
     context.addIssue({ code: "custom", path: ["claims"], message: "Provide claims or a single parsePath" });
   }
   const names = request.claims?.map(claim => claim.name) ?? [];
@@ -99,6 +100,7 @@ export type VerifyRequest = z.infer<typeof verifyRequestSchema>;
 export type Claim = z.infer<typeof claimSchema>;
 
 export function requestedClaims(request: VerifyRequest): Claim[] {
+  if (request.reportType === "website") return [];
   return request.claims ?? [{ name: "value", path: request.parsePath!, operation: "reveal" }];
 }
 
@@ -129,7 +131,7 @@ export const catalogSchema = z.object({
 export type Catalog = z.infer<typeof catalogSchema>;
 
 export const jobStages = [
-  "awaiting_payment", "payment_authorized", "awaiting_source_login", "proving",
+  "awaiting_payment", "payment_authorized", "awaiting_source_login", "checking", "proving",
   "verifying", "settling", "reconciling", "completed", "failed", "cancelled",
 ] as const;
 
@@ -142,6 +144,9 @@ export const jobSchema = z.object({
   retryable: z.boolean(),
   paymentState: z.enum(["not_requested", "authorized", "settled", "unknown"]).optional(),
   error: z.object({ code: z.string(), message: z.string(), retryable: z.boolean().optional() }).strict().optional(),
+  reportType: z.enum(["website", "data"]).optional(),
+  reportStatus: z.enum(["observed", "verified", "unavailable"]).optional(),
+  reportUrl: z.string().optional(),
   pollUrl: z.string().optional(),
   receiptUrl: z.string().optional(),
 }).strict();

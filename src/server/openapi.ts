@@ -1,7 +1,7 @@
 import { z } from "zod";
 import {
   apiErrorSchema, apiVersion, catalogSchema, jobSchema, paymentOptionSchema,
-  productName, sourceCheckSchema, sourcePreviewSchema, verifyRequestSchema,
+  productName, verifyRequestSchema,
 } from "../shared/contracts.js";
 import { marketplaceReportPath } from "./basePayment.js";
 
@@ -21,7 +21,9 @@ const verifyRequestJson = {
   ...schemaJson(verifyRequestSchema),
   allOf: [
     { oneOf: [{ required: ["targetUrl"], not: { required: ["templateId"] } }, { required: ["templateId"], not: { required: ["targetUrl"] } }] },
-    { oneOf: [{ required: ["claims"], not: { required: ["parsePath"] } }, { required: ["parsePath"], not: { required: ["claims"] } }] },
+    { if: { required: ["reportType"] }, then: { required: ["targetUrl"], properties: { method: { const: "GET" } },
+      not: { anyOf: ["claims", "parsePath", "sourceProfileId", "credentialRef", "verifierNetwork"].map(key => ({ required: [key] })) } },
+      else: { oneOf: [{ required: ["claims"], not: { required: ["parsePath"] } }, { required: ["parsePath"], not: { required: ["claims"] } }] } },
     { if: { properties: { method: { const: "POST" } }, required: ["method"] }, then: { anyOf: [{ required: ["templateId"] }, { required: ["sourceProfileId"] }] } },
   ],
 };
@@ -39,29 +41,9 @@ export const openApi = {
       operationId: "catalog", summary: "Read supported source templates and qualified rails",
       responses: { "200": { description: "Current capabilities", ...json({ $ref: "#/components/schemas/Catalog" }) } },
     } },
-    "/source/preview": { post: {
-      operationId: "previewSource", summary: "List available fields without requesting payment",
-      requestBody: { required: true, ...json({ type: "object", required: ["targetUrl"], additionalProperties: false,
-        properties: { targetUrl: { type: "string", maxLength: 2048 } } }) },
-      responses: {
-        "200": { description: "Field names and types from a free source check", ...json(schemaJson(sourcePreviewSchema)) },
-        "422": failure("The source does not provide usable public JSON data"),
-        "502": failure("The source could not be reached or validated"),
-      },
-    } },
-    "/source/check": { post: {
-      operationId: "checkSource", summary: "Check a public HTTPS website or data API for free",
-      requestBody: { required: true, ...json({ type: "object", required: ["targetUrl"], additionalProperties: false,
-        properties: { targetUrl: { type: "string", maxLength: 2048 } } }) },
-      responses: {
-        "200": { description: "Server-side HTTPS and DNS observations, with selectable fields when the source returns supported JSON", ...json(schemaJson(sourceCheckSchema)) },
-        "422": failure("The HTTPS source is unsupported by the source policy"),
-        "502": failure("The service could not validate or connect to this source"),
-      },
-    } },
     "/verify": { post: {
-      operationId: "verify", summary: "Review and purchase a verified data report",
-      description: "Choose targetUrl or templateId. Provide claims or parsePath. POST needs a registered read-only source. Reuse the idempotency key and exact request when authorizing or recovering a purchase. Source validation occurs before a quote and before execution.",
+      operationId: "verify", summary: "Purchase a website or provider data report",
+      description: "Use reportType 'website' with a public HTTPS targetUrl for DNS, TLS and HTTP evidence. For provider data, supply claims or parsePath. The server validates inputs before quoting and confirms Base payment before running the report. Reuse the exact request and idempotency key when authorizing or recovering a purchase.",
       parameters: [
         { name: "Idempotency-Key", in: "header", required: true, schema: { type: "string", minLength: 16, maxLength: 128 } },
         { name: "PAYMENT-SIGNATURE", in: "header", required: false, schema: { type: "string" } },
@@ -70,8 +52,7 @@ export const openApi = {
       ],
       requestBody: { required: true, ...json({ $ref: "#/components/schemas/VerifyRequest" }) },
       responses: {
-        "200": { description: "Saved completed receipt with original attestation", headers: { "PAYMENT-RESPONSE": { schema: { type: "string" } } } },
-        "202": { description: "Durable job in progress. Poll with its recovery capability, then fetch the report and original proof.", headers: { "Retry-After": { schema: { type: "integer", minimum: 1 } } }, ...json({ type: "object", required: ["job", "statusUrl", "recoveryToken"], properties: { job: { $ref: "#/components/schemas/Job" }, statusUrl: { type: "string" }, recoveryToken: { type: "string" } } }) },
+        "202": { description: "Durable job in progress. Poll with its recovery capability, then fetch the report and any original Primus proof.", headers: { "Retry-After": { schema: { type: "integer", minimum: 1 } } }, ...json({ type: "object", required: ["job", "statusUrl", "recoveryToken"], properties: { job: { $ref: "#/components/schemas/Job" }, statusUrl: { type: "string" }, recoveryToken: { type: "string" } } }) },
         "400": failure("Invalid source or claim input"),
         "402": { description: "Reviewed x402 v2 terms. PAYMENT-SIGNATURE authorizes payment.", headers: { "PAYMENT-REQUIRED": { schema: { type: "string" } }, "ATTESTDNS-QUOTE": { schema: { type: "string" } } }, ...json({ type: "object", required: ["x402Version", "accepts", "resource", "quote"], properties: { x402Version: { const: 2 }, resource: { type: "object", required: ["url"], properties: { url: { type: "string", format: "uri" } } }, accepts: { type: "array", minItems: 1, items: { $ref: "#/components/schemas/PaymentOption" } }, quote: { type: "object", required: ["id", "expiresAt", "requestHash"], properties: { id: { type: "string" }, expiresAt: { type: "string", format: "date-time" }, requestHash: { type: "string" } } } } }) },
         "409": failure("Expired, changed or conflicting request"),
@@ -83,14 +64,14 @@ export const openApi = {
     } },
     [marketplaceReportPath]: { post: {
       operationId: "purchaseMarketplaceReport", summary: "AttestDNS Verified Data Reports",
-      description: "Purchase selected findings from a public HTTPS JSON API with native Base USDC. Include the quote's unchanged accepted.extra in the x402 v2 payment retry. The recipient is the wallet chosen by the purchaser. A completed call returns the report and original Primus receipt. If it is still running, use the returned job URL and recovery token.",
+      description: "Purchase a website connection report or verified data from a public HTTPS JSON API using native Base USDC. Echo accepted.extra in the x402 v2 paid retry. A completed call returns a report and its Primus receipt when one is available. If the job is pending, use the returned job URL and recovery token.",
       tags: ["utilities", "reports", "Primus"],
       requestBody: { required: true, content: { "application/json": {
         schema: { $ref: "#/components/schemas/VerifyRequest" },
         example: { targetUrl: "https://www.githubstatus.com/api/v2/status.json", parsePath: "$.status.description", recipient: "0x1111111111111111111111111111111111111111" },
       } } },
       responses: {
-        "200": { description: "Verified data report and the original Primus proof receipt" },
+        "200": { description: "Paid report with findings and evidence, with an original Primus receipt when available" },
         "202": { description: "Authorization accepted. Poll the returned job URL with the recovery capability." },
         "402": { description: "Exact Base USDC terms with a quote continuation in accepted.extra", headers: { "PAYMENT-REQUIRED": { schema: { type: "string" } } } },
         "422": failure("The source or claim could not be verified"),
@@ -115,11 +96,12 @@ export const openApi = {
         { name: "id", in: "path", required: true, schema: { type: "string", pattern: "^att_[a-f0-9]{32}$" } },
         { name: "format", in: "query", schema: { type: "string", enum: ["json", "markdown"], default: "json" } },
       ],
-      responses: { "200": { description: "Verified findings, source, observation time and original proof reference", content: {
-        "application/json": { schema: { type: "object", required: ["reportVersion", "sourceUrl", "observedAt", "status", "summary", "findings", "evidence"],
+      responses: { "200": { description: "Findings, source, observation time and payment or source evidence", content: {
+        "application/json": { schema: { type: "object", required: ["reportVersion", "kind", "sourceUrl", "observedAt", "status", "summary", "findings", "evidence"],
           properties: { reportVersion: { const: "1.0.0" }, sourceUrl: { type: "string" }, observedAt: { type: "string", format: "date-time" },
-            status: { const: "verified" }, summary: { type: "string" }, findings: { type: "array", items: { type: "object" } },
-            evidence: { type: "object", required: ["requestHash", "verification", "payment", "receiptPath"] } } } },
+            kind: { enum: ["website", "data"] }, status: { enum: ["verified", "observed", "unavailable"] },
+            summary: { type: "string" }, findings: { type: "array", items: { type: "object" } },
+            evidence: { type: "object", required: ["requestHash", "payment"] } } } },
         "text/markdown": { schema: { type: "string" } },
       } }, "202": { description: "Current job status" }, "404": failure("Report unavailable to this caller") },
     } },

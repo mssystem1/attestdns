@@ -4,7 +4,7 @@ import { verifyRequestSchema, walletAddressSchema } from "../shared/contracts.js
 import type { AttestationService } from "./attestationService.js";
 import type { createWalletSessions } from "./walletSession.js";
 import { RequestBudget } from "./requestBudget.js";
-import { verificationReport, reportMarkdown } from "../shared/report.js";
+import { reportMarkdown } from "../shared/report.js";
 import { marketplaceReportPath } from "./basePayment.js";
 import { marketplaceAuthorization, marketplaceChallenge } from "./marketplacePayment.js";
 
@@ -46,7 +46,7 @@ export function createPurchaseRoutes(service: AttestationService, sessions: Sess
   }
   routes.post("/verify", asyncRoute(async (request, response) => {
     const parsed = verifyRequestSchema.safeParse(request.body);
-    if (!parsed.success) return fail(response, 400, "invalid_request", "Review the HTTPS source, recipient and claims.");
+    if (!parsed.success) return fail(response, 400, "invalid_request", "Review the HTTPS address and report requirements.");
     const result = await service.request(parsed.data, { idempotencyKey: request.get("Idempotency-Key"),
       recoveryToken: request.get("PULSE-RECOVERY-TOKEN"), quoteId: request.get("ATTESTDNS-QUOTE"), paymentHeader: request.get("PAYMENT-SIGNATURE") });
     if (result.status === 402) {
@@ -59,7 +59,7 @@ export function createPurchaseRoutes(service: AttestationService, sessions: Sess
   }));
   routes.post(marketplaceReportPath, asyncRoute(async (request, response) => {
     const parsed = verifyRequestSchema.safeParse(request.body);
-    if (!parsed.success) return fail(response, 400, "invalid_request", "Provide an HTTPS data source, a claim and the report recipient.");
+    if (!parsed.success) return fail(response, 400, "invalid_request", "Provide an HTTPS source and the report recipient.");
     const header = request.get("PAYMENT-SIGNATURE");
     const continuation = header ? marketplaceAuthorization(header) : {};
     const result = await service.request(parsed.data, { ...continuation, marketplace: true });
@@ -75,28 +75,14 @@ export function createPurchaseRoutes(service: AttestationService, sessions: Sess
     try {
       await Promise.race([work.catch(() => undefined), new Promise<void>(resolve => { timer = setTimeout(resolve, 18_000); })]);
     } finally { clearTimeout(timer); }
-    const access = { recoveryToken: result.recoveryToken };
-    const receipt = await service.receipt(result.job.id, access);
-    if (receipt) {
-      response.setHeader("PAYMENT-RESPONSE", receipt.paymentResponseHeader);
-      return response.json({ report: verificationReport(receipt), receipt });
-    }
-    const job = await service.job(result.job.id, access);
-    const recovery = { job, statusUrl: job.pollUrl, reportUrl: "/attestdns/api/jobs/" + job.id + "/report",
+    const { job, report, receipt, paymentResponseHeader } = await service.deliverable(result.job.id, { recoveryToken: result.recoveryToken });
+    if (paymentResponseHeader) response.setHeader("PAYMENT-RESPONSE", paymentResponseHeader);
+    if (report) return response.json({ report, receipt });
+    const recovery = { job, statusUrl: job.pollUrl, reportUrl: job.reportUrl,
       recoveryHeader: "PULSE-RECOVERY-TOKEN", recoveryToken: result.recoveryToken };
     if (job.stage === "failed" || job.stage === "cancelled") return response.status(422).json(recovery);
     response.setHeader("Retry-After", "2");
     return response.status(202).json(recovery);
-  }));
-  routes.post("/source/preview", asyncRoute(async (request, response) => {
-    const parsed = z.object({ targetUrl: z.string().min(1).max(2048) }).strict().safeParse(request.body);
-    if (!parsed.success) return fail(response, 400, "invalid_request", "Enter a valid HTTPS data address.");
-    return response.json(await service.preview(parsed.data.targetUrl));
-  }));
-  routes.post("/source/check", asyncRoute(async (request, response) => {
-    const parsed = z.object({ targetUrl: z.string().min(1).max(2048) }).strict().safeParse(request.body);
-    if (!parsed.success) return fail(response, 400, "invalid_request", "Enter a website or public API address.");
-    return response.json(await service.checkSource(parsed.data.targetUrl));
   }));
   routes.post("/auth/challenge", asyncRoute(async (request, response) => {
     const parsed = challengeSchema.safeParse(request.body); if (!parsed.success) return fail(response, 400, "invalid_wallet", "Provide the connected wallet address.");
@@ -116,16 +102,19 @@ export function createPurchaseRoutes(service: AttestationService, sessions: Sess
   routes.get("/stats", asyncRoute(async (_request, response) => response.json({ ...await service.stats(), network: "eip155:8453", updatedAt: new Date().toISOString() })));
   routes.get("/jobs/:id", asyncRoute(async (request, response) => response.json({ job: await service.job(request.params.id!, await access(request)) })));
   const receipt = asyncRoute(async (request, response) => {
-    const result = await service.receipt(request.params.id!, await access(request));
-    if (!result) return response.status(202).json({ job: await service.job(request.params.id!, await access(request)) });
-    response.setHeader("PAYMENT-RESPONSE", result.paymentResponseHeader); return response.json(result);
+    const { job, report, receipt } = await service.deliverable(request.params.id!, await access(request));
+    if (receipt) {
+      response.setHeader("PAYMENT-RESPONSE", receipt.paymentResponseHeader);
+      return response.json(receipt);
+    }
+    if (report) return response.status(404).json({ job, reportUrl: job.reportUrl });
+    return response.status(202).json({ job });
   });
   routes.get("/jobs/:id/receipt", receipt); routes.get("/receipts/:id", receipt);
   routes.get("/jobs/:id/report", asyncRoute(async (request, response) => {
-    const owner = await access(request);
-    const original = await service.receipt(request.params.id!, owner);
-    if (!original) return response.status(202).json({ job: await service.job(request.params.id!, owner) });
-    const report = verificationReport(original);
+    const { job, report, paymentResponseHeader } = await service.deliverable(request.params.id!, await access(request));
+    if (!report) return response.status(202).json({ job });
+    if (paymentResponseHeader) response.setHeader("PAYMENT-RESPONSE", paymentResponseHeader);
     if (request.query.format === "markdown") return response.type("text/markdown").send(reportMarkdown(report));
     return response.json(report);
   }));

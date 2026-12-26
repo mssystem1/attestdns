@@ -29,15 +29,16 @@ before(async () => {
 });
 after(async () => { if (web) { web.httpServer.closeAllConnections(); await new Promise<void>(resolve => web!.httpServer.close(() => resolve())); } });
 
-async function fixture(context: TestContext, options: { holdProof?: boolean; losePaidResponse?: boolean; payment?: bigint } = {}) {
+async function fixture(context: TestContext, options: { holdProof?: boolean; holdCheckpoint?: boolean; losePaidResponse?: boolean; payment?: bigint } = {}) {
   assert.ok(chrome, "Install Chrome or set ATTESTDNS_TEST_CHROME. No automatic browser download is performed.");
   const account = privateKeyToAccount(generatePrivateKey()); const store = createMemoryJournal();
   const state = { connected: false, decline: false, chain: "0x2105", payment: options.payment ?? 1_000_000n,
     native: options.payment === 0n ? 1_000_000_000_000_000n : 0n, losePaidResponse: options.losePaidResponse ?? false,
-    proofs: 0, settlements: 0, fundingTransactions: 0, lostResponses: 0 };
-  const methods: string[] = []; let releaseProof = () => {};
+    proofs: 0, websiteChecks: 0, settlements: 0, fundingTransactions: 0, lostResponses: 0 };
+  const methods: string[] = []; let releaseProof = () => {}; let releaseCheckpoint = () => {};
   const sourcePolicy = new SourcePolicy({ resolve: async () => ({ addresses: [{ address: "8.8.8.8", family: 4, ttl: 30 }], dnssec: "insecure" }) });
   const engine: PublicProofEngine = { execute: async (request, execution) => {
+    assert.equal(state.settlements, 1);
     state.proofs++;
     if (options.holdProof) await new Promise<void>((resolve, reject) => {
       const abort = () => reject(new ProofExecutionError("proof_cancelled"));
@@ -48,20 +49,17 @@ async function fixture(context: TestContext, options: { holdProof?: boolean; los
     await execution.onStage?.("verifying", new AbortController().signal);
     // Simulated providers only. Separate funded evidence verifies real Primus/CDP/Base execution.
     const evidence = JSON.parse(readFileSync(new URL("../docs/evidence/primus-public-service.json", import.meta.url), "utf8"));
-    return { ...evidence, proof: { ...evidence.proof, recipient: request.recipient, data: "{}" }, claims: [{ name: "status", operation: "equals", assertion: "satisfied" }] };
+    return { ...evidence, proof: { ...evidence.proof, request: { ...evidence.proof.request, url: request.targetUrl }, recipient: request.recipient, data: "{}" },
+      claims: [{ name: "value", operation: "reveal", value: "READY" }] };
   } };
   const service = createAttestationService({
-    checkSource: async source => {
-      const homepage = ["www.alphabot.app", "www.bybit.com", "www.okx.com"].includes(source.hostname);
+    observeWebsite: async source => {
+      assert.equal(state.settlements, 1); state.websiteChecks++;
       const redirects = source.hostname === "www.okx.com";
-      const checkedAt = new Date().toISOString();
-      return {
-        website: { url: source.url, hostname: source.hostname, checkedAt, status: redirects ? 302 : 200,
-          responseType: redirects ? "redirect" : homepage ? "webpage" : "json", dnssec: "insecure",
-          redirectHost: redirects ? source.hostname : undefined },
-        preview: homepage ? undefined : { checkedAt, sourceUrl: source.url, verified: false,
-          fields: [{ path: "$.status", label: "Status", type: "text", numeric: false }] },
-      };
+      return { url: source.url, hostname: source.hostname, checkedAt: new Date().toISOString(),
+        status: redirects ? 302 : source.hostname === "api.bybit.com" ? 403 : 200,
+        responseType: redirects ? "redirect" : "webpage", dnssec: "insecure",
+        tlsProtocol: "TLSv1.3", redirectHost: redirects ? source.hostname : undefined };
     },
     inspectSource: async source => {
       if (source.hostname === "www.alphabot.app") throw new SourcePolicyError("source_response_type", 422);
@@ -70,14 +68,17 @@ async function fixture(context: TestContext, options: { holdProof?: boolean; los
     },
     store, sourcePolicy, engine, payment: fixturePaymentConfiguration,
     verifyPayment: async () => ({ isValid: true, payer: account.address }),
-    settlement: { settle: async () => { state.settlements++; return { transaction: "0x" + "a".repeat(64) as `0x${string}` }; },
+    settlement: { checkpoint: async () => {
+      if (options.holdCheckpoint) await new Promise<void>(resolve => { releaseCheckpoint = resolve; });
+      return "1233";
+    }, settle: async () => { state.settlements++; return { transaction: "0x" + "a".repeat(64) as `0x${string}` }; },
       reconcile: async () => state.settlements ? { success: true, network: "eip155:8453", payer: account.address.toLowerCase(), amount: "10000", transaction: "0x" + "a".repeat(64) as `0x${string}`, blockNumber: "1234" } : null } });
   const app = createApp({ service, sessions: createWalletSessions(store, "https://ai-pulse.tech"), catalog: { apiVersion, product: productName,
     templates: [], paymentNetworks: ["eip155:8453"], verifierNetworks: ["eip155:8453"], operations: ["reveal", "equals", "gte"], dynamicUrlsAvailable: true } });
   const server = app.listen(0, "127.0.0.1"); await once(server, "listening"); const address = server.address(); assert.ok(address && typeof address !== "string");
   const apiOrigin = "http://127.0.0.1:" + address.port;
   const browser = await chromium.launch({ executablePath: chrome, headless: true, args: process.platform === "linux" ? ["--no-sandbox"] : [] });
-  context.after(async () => { releaseProof(); await browser.close(); server.closeAllConnections(); server.close(); });
+  context.after(async () => { releaseProof(); releaseCheckpoint(); await browser.close(); server.closeAllConnections(); server.close(); });
   const page = await browser.newPage({ viewport: { width: 1365, height: 900 }, reducedMotion: "reduce" });
   page.setDefaultTimeout(15000);
   await page.exposeFunction("fixtureWalletRequest", async (input: { method: string; params?: any[] }) => {
@@ -145,15 +146,16 @@ async function fixture(context: TestContext, options: { holdProof?: boolean; los
     await page.getByText(state.payment >= 10000n ? "Ready to pay" : "Top up USDC", { exact: true }).waitFor();
   }
   const closeDrawer = () => page.getByRole("button", { name: "Close wallet panel", exact: true }).last().click();
-  async function review() {
-    await page.getByRole("button", { name: "Try the public example", exact: true }).click();
-    await page.getByRole("button", { name: "Review source & fee \u2192", exact: true }).click();
-    await page.getByRole("button", { name: state.payment >= 10000n ? "Pay & verify \u2192" : "Fund USDC to continue \u2192", exact: true }).waitFor();
+  async function review(website?: string) {
+    if (website) await page.getByLabel("Website or API address", { exact: true }).fill(website);
+    else await page.getByRole("radio", { name: /^PULSE sample data/ }).check();
+    await page.getByRole("button", { name: "Review price →", exact: true }).click();
+    await page.getByRole("button", { name: state.payment >= 10000n ? "Pay 0.01 USDC & create report →" : "Fund Base USDC →", exact: true }).waitFor();
   }
   return { page, state, methods, connect, closeDrawer, review, releaseProof: () => releaseProof() };
 }
-const pay = (page: Page) => page.getByRole("button", { name: "Pay & verify \u2192", exact: true }).click();
-const ready = (page: Page) => page.getByRole("heading", { name: "Report ready", exact: true }).waitFor({ timeout: 20000 });
+const pay = (page: Page) => page.getByRole("button", { name: "Pay 0.01 USDC & create report →", exact: true }).click();
+const ready = (page: Page) => page.getByRole("heading", { name: "Verified data report", exact: true }).waitFor({ timeout: 20000 });
 
 test("browser fixture: zero-ETH Base purchase, declined signing, export, reload, history and wallet isolation", async context => {
   const { page, state, methods, connect, closeDrawer, review } = await fixture(context);
@@ -161,7 +163,7 @@ test("browser fixture: zero-ETH Base purchase, declined signing, export, reload,
   state.decline = true; await pay(page); await page.getByRole("alert").waitFor();
   assert.equal(state.proofs, 0); assert.equal(state.settlements, 0);
   state.decline = false; await pay(page); await ready(page);
-  const downloadEvent = page.waitForEvent("download"); await page.getByRole("button", { name: "Download original proof JSON \u2193" }).click();
+  const downloadEvent = page.waitForEvent("download"); await page.getByRole("button", { name: "Download Primus proof" }).click();
   const download = await downloadEvent; const file = await download.path(); assert.ok(file);
   assert.equal(JSON.parse(readFileSync(file, "utf8")).payment.amount, "10000");
   const reportDownload = page.waitForEvent("download"); await page.getByRole("button", {name:"Download report",exact:true}).click();
@@ -170,64 +172,69 @@ test("browser fixture: zero-ETH Base purchase, declined signing, export, reload,
   assert.equal(state.native, 0n); assert.equal(state.proofs, 1); assert.equal(state.settlements, 1); assert.equal(methods.includes("eth_sendTransaction"), false);
   await page.getByRole("button", { name: "History", exact: true }).click();
   await page.getByRole("button", { name: "Open report", exact: true }).click();
-  await page.getByRole("article", { name: "Verification report", exact: true }).getByText("Matched", { exact: true }).waitFor();
+  await page.getByRole("article", { name: "Verification report", exact: true }).getByText("READY", { exact: true }).waitFor();
   await page.setViewportSize({ width: 360, height: 800 }); assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   mkdirSync(new URL("../.pulse/qualification/", import.meta.url), { recursive: true });
   await page.screenshot({ path: fileURLToPath(new URL("../.pulse/qualification/browser-fixture-mobile.png", import.meta.url)), fullPage: true });
   await page.evaluate(() => (window as any).fixtureAccountChanged("0x" + "3".repeat(40)));
-  await page.getByText("No reports in this wallet's history yet.", { exact: true }).waitFor();
-  assert.equal(await page.getByRole("heading", { name: "Report ready", exact: true }).count(), 0);
+  await page.getByText("No reports in this wallet’s history yet.", { exact: true }).waitFor();
+  assert.equal(await page.getByRole("heading", { name: "Verified data report", exact: true }).count(), 0);
 });
 
-test("browser fixture: an HTTPS homepage gives a free result and the example guides field selection", async context => {
-  const { page, state, methods } = await fixture(context);
-  const input = page.getByRole("textbox", { name: "Website or public API address", exact: true });
-  const check = page.getByRole("button", { name: "Check source", exact: true });
-  await input.fill("https://www.bybit.com/");
-  await check.click();
-  await page.getByText("Valid HTTPS connection", { exact: true }).waitFor();
-  await page.getByRole("button", { name: "Check Bybit maintenance API", exact: true }).waitFor();
-  await input.fill("https://www.okx.com/");
-  await check.click();
-  await page.getByText("Redirect returned · HTTP 302", { exact: true }).waitFor();
-  await page.getByRole("button", { name: "Check OKX server time", exact: true }).waitFor();
-  assert.equal(await page.getByRole("button", { name: "Pay & verify →", exact: true }).count(), 0);
-  await page.getByRole("button", { name: "Try the public example", exact: true }).click();
-  await page.getByRole("combobox", { name: "Data field", exact: true }).waitFor();
-  assert.match(await page.getByRole("heading", { name: "Report preview", exact: true }).locator("..").innerText(), /Status matches "READY"/);
+test("browser fixture: a website access refusal becomes a paid report in the wallet history", async context => {
+  const { page, state, methods, connect, closeDrawer, review } = await fixture(context);
+  await connect(); await closeDrawer();
+  await page.getByRole("radio", { name: /^OKX server time/ }).check();
+  assert.equal(await page.getByRole("combobox").count(), 0);
+  await page.getByRole("radio", { name: /^Website connection/ }).check();
+  await review("api.bybit.com/v5/system/status");
+  assert.equal(state.websiteChecks, 0); assert.equal(state.settlements, 0);
   assert.equal(methods.includes("eth_signTypedData_v4"), false);
-  assert.equal(state.proofs, 0);
-  assert.equal(state.settlements, 0);
+  await pay(page);
+  await page.getByRole("heading", { name: "Website connection report", exact: true }).waitFor();
+  await page.getByText("The server denied access from AttestDNS (HTTP 403).", { exact: true }).first().waitFor();
+  assert.equal(state.websiteChecks, 1); assert.equal(state.settlements, 1); assert.equal(state.proofs, 0);
+  const event = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download evidence JSON", exact: true }).click();
+  const path = await (await event).path(); assert.ok(path);
+  const report = JSON.parse(readFileSync(path, "utf8"));
+  assert.equal(report.evidence.website.status, 403);
+  assert.equal(report.evidence.payment.amount, "10000");
+  await page.reload();
+  await page.getByRole("button", { name: "History", exact: true }).click();
+  await page.getByRole("button", { name: "Open report", exact: true }).click();
+  await page.getByRole("heading", { name: "Website connection report", exact: true }).waitFor();
+  assert.equal(state.settlements, 1);
 });
 
-test("browser fixture: cancellation stops proof work before settlement and survives reload", async context => {
-  const { page, state, connect, closeDrawer, review } = await fixture(context, { holdProof: true });
+test("browser fixture: cancellation before settlement prevents paid work and survives reload", async context => {
+  const { page, state, connect, closeDrawer, review } = await fixture(context, { holdCheckpoint: true });
   await connect(); await closeDrawer(); await review(); await pay(page);
-  await page.getByRole("button", { name: "Cancel before settlement", exact: true }).click();
-  await page.getByRole("heading", { name: "Verification cancelled", exact: true }).waitFor();
-  await page.reload(); await page.getByRole("heading", { name: "Verification cancelled", exact: true }).waitFor();
-  assert.equal(state.proofs, 1); assert.equal(state.settlements, 0); assert.equal(state.fundingTransactions, 0);
+  await page.getByRole("button", { name: "Cancel before payment", exact: true }).click();
+  await page.getByRole("heading", { name: "Cancelled before payment", exact: true }).waitFor();
+  await page.reload(); await page.getByRole("heading", { name: "Cancelled before payment", exact: true }).waitFor();
+  assert.equal(state.proofs, 0); assert.equal(state.settlements, 0); assert.equal(state.fundingTransactions, 0);
 });
 
 test("browser fixture: chain changes invalidate review and preserve the draft for Base return", async context => {
   const { page, state, methods, connect, closeDrawer, review } = await fixture(context);
   await connect(); await closeDrawer(); await review();
-  const reviewedSource = await page.locator("#source").inputValue();
+  const reviewedSource = await page.locator(".attest-preset-source").innerText();
   state.chain = "0x1"; await page.evaluate(() => (window as any).fixtureChainChanged("0x1"));
   const switchButton = page.getByRole("button", { name: "Switch to Base", exact: true }); await switchButton.waitFor();
-  assert.equal(await page.getByRole("button", { name: "Pay & verify \u2192", exact: true }).count(), 0);
-  assert.equal(await page.locator("#source").inputValue(), reviewedSource);
+  assert.equal(await page.getByRole("button", { name: "Pay 0.01 USDC & create report →", exact: true }).count(), 0);
+  assert.equal(await page.locator(".attest-preset-source").innerText(), reviewedSource);
   await switchButton.click(); await switchButton.waitFor({ state: "detached" });
-  await page.getByRole("button", { name: "Review source & fee \u2192", exact: true }).click();
-  await page.getByRole("button", { name: "Pay & verify \u2192", exact: true }).waitFor();
+  await page.getByRole("button", { name: "Review price →", exact: true }).click();
+  await page.getByRole("button", { name: "Pay 0.01 USDC & create report →", exact: true }).waitFor();
   assert.equal(state.chain, "0x2105"); assert.equal(methods.includes("eth_signTypedData_v4"), false); assert.equal(state.settlements, 0);
 });
 
 test("browser fixture: funding keeps the reviewed source and waits for a confirmed balance", async context => {
   const { page, state, connect, closeDrawer, review } = await fixture(context, { payment: 0n });
   await connect(); await closeDrawer(); await review();
-  const reviewedSource = await page.locator("#source").inputValue();
-  await page.getByRole("button", { name: "Fund USDC to continue \u2192", exact: true }).click();
+  const reviewedSource = await page.locator(".attest-preset-source").innerText();
+  await page.getByRole("button", { name: "Fund Base USDC →", exact: true }).click();
   await page.getByRole("textbox", { name: "ETH swap amount", exact: true }).fill("0.00001");
   await page.getByRole("button", { name: "Get live native-USDC quote", exact: true }).click();
   await page.getByRole("button", { name: "Review & swap in wallet", exact: true }).click();
@@ -236,17 +243,17 @@ test("browser fixture: funding keeps the reviewed source and waits for a confirm
   await page.getByText("Top up USDC", { exact: true }).waitFor();
   state.payment = 50000n; await page.getByRole("button", { name: "Refresh", exact: true }).click();
   await page.getByText("Ready to pay", { exact: true }).waitFor(); await closeDrawer();
-  assert.equal(await page.locator("#source").inputValue(), reviewedSource);
+  assert.equal(await page.locator(".attest-preset-source").innerText(), reviewedSource);
   await pay(page); await ready(page); assert.equal(state.proofs, 1); assert.equal(state.settlements, 1);
 });
 
 test("browser fixture: a lost paid response recovers the original pending job without another signature", async context => {
   const { page, state, methods, connect, closeDrawer, review, releaseProof } = await fixture(context, { holdProof: true, losePaidResponse: true });
   await connect(); await closeDrawer(); await review(); await pay(page);
-  await page.getByRole("heading", { name: "Creating your Primus proof", exact: true }).waitFor();
-  await page.reload(); await page.getByRole("heading", { name: "Creating your Primus proof", exact: true }).waitFor();
+  await page.getByRole("heading", { name: "Reading the provider with Primus", exact: true }).waitFor();
+  await page.reload(); await page.getByRole("heading", { name: "Reading the provider with Primus", exact: true }).waitFor();
   await page.getByRole("button", { name: "Resume / refresh", exact: true }).click();
-  assert.equal(state.proofs, 1); assert.equal(state.settlements, 0); assert.equal(state.lostResponses, 1);
+  assert.equal(state.proofs, 1); assert.equal(state.settlements, 1); assert.equal(state.lostResponses, 1);
   releaseProof(); await ready(page);
   assert.equal(state.settlements, 1); assert.equal(methods.filter(method => method === "eth_signTypedData_v4").length, 1);
 });

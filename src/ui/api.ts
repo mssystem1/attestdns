@@ -3,7 +3,8 @@ export type { Claim, VerifyRequest };
 export const baseAsset = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 export const apiBase = "/attestdns/api";
 export interface UiJob { id: string; stage: string; sourceHost: string; createdAt: string; updatedAt: string; retryable: boolean;
-  paymentState: string; error?: { code: string; message: string }; pollUrl: string; receiptUrl: string }
+  paymentState: string; error?: { code: string; message: string }; pollUrl: string; receiptUrl: string;
+  reportType?: "website" | "data"; reportStatus?: "observed" | "verified" | "unavailable" }
 export interface Receipt { id: string; request: VerifyRequest; proof: Record<string, unknown>; claims: Array<{ name: string; operation: string; value?: string; assertion?: string }>;
   verification: { network: string; verifier: string; blockNumber: string; valid: boolean };
   payment: { transaction: string; amount: string; network: string }; completedAt: string; requestHash: string }
