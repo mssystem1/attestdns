@@ -1,6 +1,6 @@
 # AttestDNS by PULSE x402
 
-AttestDNS sells one source verification report per x402 payment. Choose **Website connection** to check the requested host’s HTTPS certificate, DNSSEC status and HTTP response. Use a named data report to capture a provider’s published result with an independently checked Primus proof. Review the Base USDC fee and pay once. Open the findings in the app, download the report and evidence, or reopen the result in wallet history. [Open AttestDNS](https://ai-pulse.tech/attestdns/).
+AttestDNS sells one source verification report per x402 payment. Enter a website or API address to check its HTTPS certificate, DNSSEC status and HTTP response. A supported API address also offers a data report for its published result, with an independently checked Primus proof when available. Review the Base USDC fee and pay once. Open the findings in the app, download the evidence, or reopen the report in wallet history. [Open AttestDNS](https://ai-pulse.tech/attestdns/).
 
 Agents purchase through `POST /attestdns/api/verify` or the standard marketplace endpoint. Send `reportType: "website"` with a public URL for a connection report. Supply `parsePath` or `claims` for provider data. Retrieve `GET /attestdns/api/jobs/{id}/report` as JSON or with `?format=markdown`. Use the same wallet history session or job recovery capability to retrieve `/jobs/{id}/receipt` when there is an original Primus proof. [Live API contract](https://www.ai-pulse.tech/attestdns/api/openapi.json) · [Agent buyer](docs/AGENT_BUYER.md) · [Base listing](docs/TERMIX.md).
 

@@ -146,6 +146,7 @@ async function main() {
         await page.getByText("Ready to pay", { exact: true }).waitFor();
       }
       await page.getByRole("button", { name: "Close wallet panel", exact: true }).last().click();
+      await page.getByLabel("Website or API address", { exact: true }).fill("https://www.githubstatus.com/api/v2/status.json");
       await page.getByRole("radio", { name: /^GitHub service status/ }).check();
       mark("review_source_and_fee");
       const quoteResponse = page.waitForResponse(response => new URL(response.url()).pathname === "/attestdns/api/verify" && response.status() === 402);

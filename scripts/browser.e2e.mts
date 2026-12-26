@@ -147,8 +147,8 @@ async function fixture(context: TestContext, options: { holdProof?: boolean; hol
   }
   const closeDrawer = () => page.getByRole("button", { name: "Close wallet panel", exact: true }).last().click();
   async function review(website?: string) {
-    if (website) await page.getByLabel("Website or API address", { exact: true }).fill(website);
-    else await page.getByRole("radio", { name: /^PULSE sample data/ }).check();
+    await page.getByLabel("Website or API address", { exact: true }).fill(website ?? "https://www.ai-pulse.tech/attestdns/example-data.json");
+    if (!website) await page.getByRole("radio", { name: /^PULSE sample data/ }).check();
     await page.getByRole("button", { name: "Review price →", exact: true }).click();
     await page.getByRole("button", { name: state.payment >= 10000n ? "Pay 0.01 USDC & create report →" : "Fund Base USDC →", exact: true }).waitFor();
   }
@@ -181,13 +181,32 @@ test("browser fixture: zero-ETH Base purchase, declined signing, export, reload,
   assert.equal(await page.getByRole("heading", { name: "Verified data report", exact: true }).count(), 0);
 });
 
-test("browser fixture: a website access refusal becomes a paid report in the wallet history", async context => {
+test("browser fixture: report choices follow the entered URL and a paid access refusal reopens from history", async context => {
   const { page, state, methods, connect, closeDrawer, review } = await fixture(context);
   await connect(); await closeDrawer();
+  const address = page.getByLabel("Website or API address", { exact: true });
+  const reportTypes = page.locator("form.attest-form").getByRole("radio");
+  await address.fill("www.okx.com");
+  assert.equal(await reportTypes.count(), 0);
+  await address.fill("www.okx.com/api/v5/public/time");
   await page.getByRole("radio", { name: /^OKX server time/ }).check();
+  assert.equal(await reportTypes.count(), 2);
   assert.equal(await page.getByRole("combobox").count(), 0);
-  await page.getByRole("radio", { name: /^Website connection/ }).check();
+  const okxRequest = page.waitForRequest(request => request.url().endsWith("/attestdns/api/verify") && request.method() === "POST");
+  await page.getByRole("button", { name: "Review price →", exact: true }).click();
+  const okxQuoteBody = (await okxRequest).postDataJSON();
+  assert.equal(okxQuoteBody.targetUrl, "https://www.okx.com/api/v5/public/time");
+  assert.equal(okxQuoteBody.parsePath, "$.data[0].ts");
+  await page.getByRole("heading", { name: "Confirm your report", exact: true }).waitFor();
+  await address.fill("api.bybit.com/v5/system/status");
+  assert.equal(await reportTypes.count(), 0);
+  assert.equal(await page.getByRole("button", { name: "Pay 0.01 USDC & create report →", exact: true }).count(), 0);
+  const bybitRequest = page.waitForRequest(request => request.url().endsWith("/attestdns/api/verify") && request.method() === "POST");
   await review("api.bybit.com/v5/system/status");
+  const bybitQuoteBody = (await bybitRequest).postDataJSON();
+  assert.equal(bybitQuoteBody.targetUrl, "https://api.bybit.com/v5/system/status");
+  assert.equal(bybitQuoteBody.reportType, "website");
+  assert.equal(bybitQuoteBody.parsePath, undefined);
   assert.equal(state.websiteChecks, 0); assert.equal(state.settlements, 0);
   assert.equal(methods.includes("eth_signTypedData_v4"), false);
   await pay(page);
@@ -219,11 +238,11 @@ test("browser fixture: cancellation before settlement prevents paid work and sur
 test("browser fixture: chain changes invalidate review and preserve the draft for Base return", async context => {
   const { page, state, methods, connect, closeDrawer, review } = await fixture(context);
   await connect(); await closeDrawer(); await review();
-  const reviewedSource = await page.locator(".attest-preset-source").innerText();
+  const reviewedSource = await page.locator("#source").inputValue();
   state.chain = "0x1"; await page.evaluate(() => (window as any).fixtureChainChanged("0x1"));
   const switchButton = page.getByRole("button", { name: "Switch to Base", exact: true }); await switchButton.waitFor();
   assert.equal(await page.getByRole("button", { name: "Pay 0.01 USDC & create report →", exact: true }).count(), 0);
-  assert.equal(await page.locator(".attest-preset-source").innerText(), reviewedSource);
+  assert.equal(await page.locator("#source").inputValue(), reviewedSource);
   await switchButton.click(); await switchButton.waitFor({ state: "detached" });
   await page.getByRole("button", { name: "Review price →", exact: true }).click();
   await page.getByRole("button", { name: "Pay 0.01 USDC & create report →", exact: true }).waitFor();
@@ -233,7 +252,7 @@ test("browser fixture: chain changes invalidate review and preserve the draft fo
 test("browser fixture: funding keeps the reviewed source and waits for a confirmed balance", async context => {
   const { page, state, connect, closeDrawer, review } = await fixture(context, { payment: 0n });
   await connect(); await closeDrawer(); await review();
-  const reviewedSource = await page.locator(".attest-preset-source").innerText();
+  const reviewedSource = await page.locator("#source").inputValue();
   await page.getByRole("button", { name: "Fund Base USDC →", exact: true }).click();
   await page.getByRole("textbox", { name: "ETH swap amount", exact: true }).fill("0.00001");
   await page.getByRole("button", { name: "Get live native-USDC quote", exact: true }).click();
@@ -243,7 +262,7 @@ test("browser fixture: funding keeps the reviewed source and waits for a confirm
   await page.getByText("Top up USDC", { exact: true }).waitFor();
   state.payment = 50000n; await page.getByRole("button", { name: "Refresh", exact: true }).click();
   await page.getByText("Ready to pay", { exact: true }).waitFor(); await closeDrawer();
-  assert.equal(await page.locator(".attest-preset-source").innerText(), reviewedSource);
+  assert.equal(await page.locator("#source").inputValue(), reviewedSource);
   await pay(page); await ready(page); assert.equal(state.proofs, 1); assert.equal(state.settlements, 1);
 });
 

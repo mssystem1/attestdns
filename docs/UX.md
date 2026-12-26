@@ -7,11 +7,11 @@ AttestDNS sells a report backed by evidence from an HTTPS source. The browser an
 | Choice | What the buyer supplies | What the report records |
 | --- | --- | --- |
 | Website connection | A public website or API address | Host, observation time, validated HTTPS certificate, DNSSEC status, response code and redirect host when present |
-| GitHub service status | Named report choice | The public status message at the observation time, with the original Primus proof when verified |
-| OKX server time | Named report choice | The reported server time in UTC, with the original Primus proof when verified |
-| PULSE sample data | Named report choice | The public demo service status, with the original Primus proof when verified |
+| GitHub service status | `https://www.githubstatus.com/api/v2/status.json` | The public status message at the observation time, with the original Primus proof when verified |
+| OKX server time | `https://www.okx.com/api/v5/public/time` | The reported server time in UTC, with the original Primus proof when verified |
+| PULSE sample data | `https://www.ai-pulse.tech/attestdns/example-data.json` | The public demo service status, with the original Primus proof when verified |
 
-The form accepts a bare domain or full HTTPS address. The user selects a named goal and reviews what the report includes. Data selectors are part of the agent API and the signed proof evidence.
+The buyer starts with a bare domain or full HTTPS address. The form offers a connection report for that address. Each supported API address also offers the data report listed above. Editing the address clears the quote and report selection. Data selectors are part of the agent API and the signed proof evidence.
 
 A website can serve a human-readable page, send a redirect, or decline access. A connection report records that response and the identity evidence available from the same connection. An HTTP 403 from the Bybit API is an access outcome from AttestDNS’s environment. A successful HTTPS handshake validates the requested host according to its certificate and trust chain.
 

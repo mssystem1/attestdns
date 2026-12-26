@@ -2,17 +2,13 @@ import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { shortAddr } from "../pulse/wallet";
 import { SwapPanel } from "../pulse/SwapPanel";
-import { dataReports } from "../shared/report";
 import { apiBase, usdc, type UiJob } from "./api";
-import { useAttestDNS, type ReportChoice } from "./useAttestDNS";
+import { useAttestDNS } from "./useAttestDNS";
 import "../pulse/styles.css";
 import "./styles.css";
 
 type Model = ReturnType<typeof useAttestDNS>;
-const choices: ReadonlyArray<{ id: ReportChoice; title: string; detail: string }> = [
-  { id: "website", title: "Website connection", detail: "Check DNS, the HTTPS certificate, and how the server responds." },
-  ...dataReports,
-];
+const connectionChoice = { id: "website", title: "Connection report", detail: "Check HTTPS, DNS and the response from this address." } as const;
 const labels: Record<string, string> = {
   payment_authorized: "Confirming payment on Base",
   settling: "Confirming payment on Base",
@@ -30,28 +26,29 @@ function statusLabel(job: UiJob) {
 }
 
 function SourceForm({ m }: { m: Model }) {
+  const choices = m.sourcePreset ? [connectionChoice, m.sourcePreset] : [];
   return <form className="attest-card attest-form" onSubmit={event => { event.preventDefault(); void m.reviewReport(); }}>
-    <h2 id="report-form-title" tabIndex={-1}>Choose a report</h2>
+    <h2 id="report-form-title" tabIndex={-1}>Enter your source</h2>
     <fieldset disabled={Boolean(m.busy || m.active)}>
-      <legend>What do you want to verify?</legend>
-      <div className="attest-report-choices">
-        {choices.map(item => <label className="attest-report-choice" key={item.id}>
-          <input type="radio" name="report-kind" value={item.id} checked={m.choice === item.id}
-            onChange={() => m.chooseReport(item.id)}/>
-          <span><strong>{item.title}</strong><small>{item.detail}</small></span>
-        </label>)}
-      </div>
-      {m.choice === "website" ? <div className="attest-address">
-        <label htmlFor="source">Website or API address</label>
-        <input id="source" type="text" inputMode="url" required value={m.url} onChange={event => m.changeSource(event.target.value)}
-          placeholder="www.bybit.com" autoComplete="off" spellCheck={false}
-          aria-describedby={m.sourceError ? "source-help source-error" : "source-help"}
-          aria-invalid={m.sourceError ? true : undefined}/>
-        <p id="source-help" className="attest-help">Enter the exact page or API address you want checked. The report records any redirect or refusal the server returns.</p>
-      </div> : <p className="attest-preset-source"><strong>Source</strong> <span>{m.preset?.url}</span></p>}
+      <label htmlFor="source">Website or API address</label>
+      <input id="source" type="text" inputMode="url" required value={m.url} onChange={event => m.changeSource(event.target.value)}
+        placeholder="https://example.com" autoComplete="off" spellCheck={false}
+        aria-describedby={m.sourceError ? "source-help source-error" : "source-help"}
+        aria-invalid={m.sourceError ? true : undefined}/>
+      <p id="source-help" className="attest-help">Use the full address to check a specific page or API endpoint.</p>
+      {choices.length > 0 && <fieldset className="attest-source-reports">
+        <legend>Reports for {m.sourceHost}</legend>
+        <div className="attest-report-choices">
+          {choices.map(item => <label className="attest-report-choice" key={item.id}>
+            <input type="radio" name="report-kind" value={item.id} checked={m.choice === item.id}
+              onChange={() => m.chooseReport(item.id)}/>
+            <span><strong>{item.title}</strong><small>{item.detail}</small></span>
+          </label>)}
+        </div>
+      </fieldset>}
       {m.sourceError && <p id="source-error" className="attest-form-error" role="alert">{m.sourceError}</p>}
       <button className="attest-primary attest-price-button" type="submit"
-        disabled={!m.available || (m.choice === "website" && !m.url.trim())}>
+        disabled={!m.available || !m.url.trim()}>
         {m.busy === "Preparing your price" ? m.busy + "…" : m.wallet ? "Review price →" : "Connect wallet to review →"}
       </button>
     </fieldset>
@@ -70,8 +67,8 @@ function ReportReview({ m }: { m: Model }) {
       {m.preset ? <ul>
         <li>{m.preset.detail}</li><li>Observation time and independently checked Primus proof.</li>
       </ul> : <ul>
-        <li>Whether the HTTPS certificate is valid for the host and when it expires.</li>
-        <li>DNSSEC status and the server’s response, including redirects or denied access.</li>
+        <li>Whether the HTTPS certificate is valid for {m.sourceHost ? <strong>{m.sourceHost}</strong> : "the host"} and when it expires.</li>
+        <li>Whether DNS records were verified, and how this address responded, including redirects or denied access.</li>
       </ul>}
       <div className="attest-preview-evidence">Downloadable findings · Base payment evidence · Saved in wallet history</div>
     </div>
@@ -81,7 +78,9 @@ function ReportReview({ m }: { m: Model }) {
         <dt>Wallet</dt><dd title={review.request.recipient}>{shortAddr(review.request.recipient)}</dd>
       </dl>
       <div className="attest-price"><span>One report on Base</span><strong>{usdc(review.terms.amount)} <small>USDC</small></strong></div>
-      <p className="attest-help">Payment confirms first. AttestDNS then runs the check and saves its outcome, including an inaccessible source or unavailable proof.</p>
+      <p className="attest-help">{m.preset
+        ? "Payment confirms first. AttestDNS then records the data check’s outcome and includes a Primus proof when available."
+        : "Payment confirms first. AttestDNS then checks this address and saves the outcome, including a redirect or refusal."}</p>
       {expired ? <button type="button" className="attest-primary" onClick={() => void m.reviewReport()} disabled={Boolean(m.busy)}>Refresh price</button>
         : <button type="button" className="attest-primary" disabled={Boolean(m.busy || m.balanceLoading)} onClick={() => void m.pay()}>
           {m.busy || (m.balanceLoading ? "Checking Base balance…" : m.enough ? "Pay " + usdc(review.terms.amount) + " USDC & create report →" : "Fund Base USDC →")}

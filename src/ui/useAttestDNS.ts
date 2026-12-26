@@ -8,6 +8,16 @@ import { dataReports, reportMarkdown, type DataReportId, type VerificationReport
 
 export type ReportChoice = "website" | DataReportId;
 const recoveryKey = (wallet: string) => "attestdns:recovery:" + wallet.toLowerCase();
+function sourceAddress(input: string) {
+  const address = input.trim();
+  if (!address || /[\u0000-\u0020\u007f\\#]/.test(address)) return null;
+  const targetUrl = /^[a-z][a-z\d+.-]*:\/\//i.test(address) ? address : "https://" + address;
+  try {
+    const url = new URL(targetUrl);
+    if (url.protocol === "https:" && !url.username && !url.password && !url.port) return { targetUrl, url };
+  } catch { /* The report form explains invalid input when the user asks for a quote. */ }
+  return null;
+}
 function saveFile(filename: string, content: string, type: string) {
   const url = URL.createObjectURL(new Blob([content], { type }));
   const link = document.createElement("a");
@@ -30,7 +40,9 @@ export function useAttestDNS() {
   const [historyOpen, setHistoryOpen] = useState(false); const [clock, setClock] = useState(Date.now());
   const epoch = useRef(0); const networkRevision = useRef(0); const actionRunning = useRef(false); const resultRef = useRef<HTMLElement>(null); const drawerFocus = useRef<HTMLElement | null>(null);
   const address = wallet?.address ?? null;
-  const preset = dataReports.find(item => item.id === choice);
+  const source = sourceAddress(url);
+  const sourcePreset = dataReports.find(item => item.url === source?.url.href);
+  const preset = sourcePreset?.id === choice ? sourcePreset : undefined;
   const available = catalog?.dynamicUrlsAvailable === true && catalog.paymentNetworks.includes("eip155:8453");
   const active = Boolean(job && !["completed", "failed", "cancelled"].includes(job.stage));
   const enough = balances !== null && review !== null && balances.payment >= Number(usdc(review.terms.amount));
@@ -137,16 +149,16 @@ export function useAttestDNS() {
   }, [drawer, wallet?.address, chain]);
   async function connect(method: "okx" | "other") { await action(async () => { const connected = await connectWallet("base", method, { fresh: method === "other" }); setWallet(connected); setDrawer(true); }, "Connecting wallet"); }
   function changeSource(target: string) {
-    setUrl(target); setSourceError(""); setReview(null);
+    setUrl(target); setChoice("website"); setSourceError(""); setReview(null);
   }
   function chooseReport(value: ReportChoice) { setChoice(value); setSourceError(""); setReview(null); }
   async function reviewReport() {
+    if (!source) { setSourceError("Enter a valid public HTTPS address."); return; }
     if (!wallet) { setDrawer(true); return; }
     await action(async () => {
       setSourceError(""); setReview(null);
-      const address = url.trim();
-      const targetUrl = /^[a-z][a-z\d+.-]*:\/\//i.test(address) ? address : "https://" + address;
-      const request = verifyRequestSchema.safeParse(preset ? { targetUrl: preset.url, parsePath: preset.path, recipient: wallet.address }
+      const targetUrl = source.targetUrl;
+      const request = verifyRequestSchema.safeParse(preset ? { targetUrl, parsePath: preset.path, recipient: wallet.address }
         : { targetUrl, reportType: "website", recipient: wallet.address });
       if (!request.success) { setSourceError("Enter a valid public HTTPS address."); return; }
       const generation = epoch.current; const network = networkRevision.current;
@@ -229,7 +241,7 @@ export function useAttestDNS() {
     setReport(null); setReceipt(null); setJob(null); setReview(null);
     document.getElementById("report-form-title")?.focus();
   }
-  return { wallet, address, drawer, setDrawer, balances, balanceLoading, chain, url, changeSource, choice, chooseReport, preset, review,
+  return { wallet, address, drawer, setDrawer, balances, balanceLoading, chain, url, changeSource, choice, chooseReport, sourceHost: source?.url.hostname, sourcePreset, preset, review,
     busy, error, setError, sourceError, job, report, receipt, history, next, historyOpen, clock, resultRef, available, active, enough, downloadReport, newReport,
     refreshBalances, connect, reviewReport, pay, openHistory, resume, cancel, download,
     switchNetwork: () => action(async () => { if (wallet) { await switchWalletNetwork(wallet.provider, "base"); await refreshBalances(); } }, "Switching to Base"),

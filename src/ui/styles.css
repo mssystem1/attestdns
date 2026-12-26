@@ -121,8 +121,8 @@
 .attest-report-choice strong,.attest-report-choice small { display:block; }
 .attest-report-choice strong { font-size:13px; color:#e4edf7; }
 .attest-report-choice small { margin-top:6px; color:#afc0d3; font-size:11px; line-height:1.45; }
-.attest-address,.attest-preset-source { margin-top:20px; }
-.attest-preset-source { display:grid; gap:6px; color:#afc0d3; font-size:12px; overflow-wrap:anywhere; }
+.attest-source-reports { margin:18px 0 0; }
+.attest-source-reports legend { overflow-wrap:anywhere; }
 .attest-price-button { margin-top:13px; min-height:44px; }
 .attest-form-error { padding:12px; border-radius:8px; border:1px solid #fc9c6544; background:#7c30151c; color:#ffcb9d; line-height:1.55; font-size:13px; }
 .attest-preview-sheet { padding:19px; border-radius:12px; border:1px solid #00e5ac33; background:linear-gradient(140deg,#00e5ac0e,#00e5ac03); }
