@@ -15,6 +15,7 @@ import type { CheckedSettlement } from "./baseSettlement.js";
 import { once } from "node:events";
 import { createApp } from "./app.js";
 import { createWalletSessions } from "./walletSession.js";
+import { marketplaceReportPath, marketplaceReportUrl } from "./basePayment.js";
 
 const evidence = JSON.parse(readFileSync(new URL("../../docs/evidence/primus-public-service.json", import.meta.url), "utf8"));
 async function fixture(options: { loseResponse?: boolean; failProof?: boolean } = {}) {
@@ -140,4 +141,42 @@ test("unsupported sources never receive payment terms or start paid work", async
  const f = await fixture(); const service = createAttestationService({...f.dependencies, inspectSource:async()=>{throw new SourcePolicyError("source_response_type",422);}});
  await assert.rejects(service.request(f.request,{idempotencyKey:capability(),recoveryToken:capability()}), error=>error instanceof SourcePolicyError && error.code==="source_response_type");
  assert.deepEqual(f.counts(), {proofs:0,settlements:0,authorizations:0});
+});
+
+test("a standard marketplace x402 retry purchases one report without custom headers", async context => {
+  const f = await fixture();
+  const service = createAttestationService({
+    ...f.dependencies,
+    verifyPayment: async payload => {
+      assert.equal(Object.hasOwn(payload.accepted.extra, "attestdnsQuote"), false);
+      return { isValid: true, payer: f.account.address };
+    },
+  });
+  const server = createApp({ service, sessions: createWalletSessions(f.store, "https://ai-pulse.tech") }).listen(0, "127.0.0.1");
+  context.after(() => { server.closeAllConnections(); server.close(); });
+  await once(server, "listening");
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  const endpoint = "http://127.0.0.1:" + address.port + marketplaceReportPath;
+  const post = (request: unknown, signature?: string) => fetch(endpoint, { method: "POST", body: JSON.stringify(request),
+    headers: { "Content-Type": "application/json", ...(signature ? { "PAYMENT-SIGNATURE": signature } : {}) } });
+  const challenge = await post(f.request);
+  assert.equal(challenge.status, 402);
+  const terms = decodePaymentRequiredHeader(challenge.headers.get("PAYMENT-REQUIRED")!);
+  assert.equal(terms.resource.url, marketplaceReportUrl);
+  const client = new x402Client().register("eip155:8453", new ExactEvmScheme(f.account));
+  const payload = await client.createPaymentPayload(terms);
+  const authorization = encodePaymentSignatureHeader(payload);
+  const altered = await post({ ...f.request, parsePath: "$.id" }, authorization);
+  assert.equal((await altered.json()).error.code, "payment_request_changed");
+  assert.equal(f.counts().proofs, 0);
+  const result = await post(f.request, authorization);
+  assert.equal(result.status, 200);
+  const { report, receipt } = await result.json();
+  assert.equal(report.id, receipt.id);
+  assert.equal(receipt.payment.amount, "10000");
+  assert.ok(result.headers.get("PAYMENT-RESPONSE"));
+  assert.equal((await post(f.request, authorization)).status, 200);
+  assert.equal(f.counts().proofs, 1);
+  assert.equal(f.counts().settlements, 1);
 });

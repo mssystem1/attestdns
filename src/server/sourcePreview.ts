@@ -1,13 +1,16 @@
 import { request } from "node:https";
 import { isIP } from "node:net";
-import { sourcePreviewSchema, type Claim, type SourceField, type SourcePreview } from "../shared/contracts.js";
+import type { IncomingMessage } from "node:http";
+import type { TLSSocket } from "node:tls";
+import { sourcePreviewSchema, websiteCheckSchema, type Claim, type SourceCheck, type SourceField, type SourcePreview, type WebsiteCheck } from "../shared/contracts.js";
 import { fieldLabel } from "../shared/report.js";
 import { HttpResponseGuard, defaultHttpResponseLimits } from "./httpResponseGuard.js";
 import { ProofExecutionError } from "./publicProofProtocol.js";
-import { SourcePolicyError, type PreparedSource } from "./sourcePolicy.js";
+import { canonicalSourceUrl, SourcePolicyError, type PreparedSource } from "./sourcePolicy.js";
 import { validateSelectedClaimTypes } from "./selectedClaimTypes.js";
 
 export type InspectSource = (source: PreparedSource, claims?: readonly Claim[]) => Promise<SourcePreview>;
+export type CheckSource = (source: PreparedSource) => Promise<SourceCheck>;
 
 export function previewRequestOptions(source: PreparedSource, signal: AbortSignal) {
   const address = source.addresses.find(item => item.family === 4) ?? source.addresses[0];
@@ -24,7 +27,35 @@ export function previewRequestOptions(source: PreparedSource, signal: AbortSigna
   };
 }
 
-function readResponse(source: PreparedSource, signal: AbortSignal): Promise<Buffer> {
+function describeConnection(source: PreparedSource, response: IncomingMessage): WebsiteCheck {
+  const socket = response.socket as TLSSocket;
+  if (!socket.authorized) throw new ProofExecutionError("proof_source_tls_failed");
+  const status = response.statusCode ?? 0;
+  const type = String(response.headers["content-type"] ?? "");
+  const json = /^application\/(?:[a-z0-9.+-]+\+)?json(?:\s*;|$)/i.test(type);
+  let responseType: WebsiteCheck["responseType"] = json ? "json" : /^text\/html(?:\s*;|$)/i.test(type) ? "webpage" : "other";
+  let redirectHost: string | undefined;
+  if (status >= 300 && status < 400) {
+    responseType = "redirect";
+    const location = response.headers.location;
+    if (location) {
+      // Show only the host. The source check never visits the redirect destination.
+      try { redirectHost = canonicalSourceUrl(new URL(location, source.url).href).hostname; } catch { /* Unsupported destination. */ }
+    }
+  }
+  const expiry = Date.parse(socket.getPeerCertificate().valid_to ?? "");
+  return websiteCheckSchema.parse({ url: source.url, hostname: source.hostname, checkedAt: new Date().toISOString(),
+    status, responseType, dnssec: source.dnssec, tlsProtocol: socket.getProtocol() ?? undefined,
+    certificateExpiresAt: Number.isFinite(expiry) ? new Date(expiry).toISOString() : undefined, redirectHost });
+}
+
+interface InspectedResponse {
+  website: WebsiteCheck;
+  bytes?: Buffer;
+  refusal?: SourcePolicyError;
+}
+
+function readResponse(source: PreparedSource, signal: AbortSignal): Promise<InspectedResponse> {
   return new Promise((resolve, reject) => {
     const call = request(new URL(source.url), previewRequestOptions(source, signal), response => {
       const fail = (error: SourcePolicyError) => {
@@ -32,17 +63,21 @@ function readResponse(source: PreparedSource, signal: AbortSignal): Promise<Buff
         response.destroy();
         call.destroy();
       };
-      const status = response.statusCode ?? 0;
-      if (status >= 300 && status < 400) return fail(new SourcePolicyError("source_redirect_rejected", 422));
-      if (status === 401 || status === 403) return fail(new SourcePolicyError("source_access_unavailable", 422));
-      if (status !== 200) return fail(new SourcePolicyError("source_http_failed", 422));
-      const contentType = String(response.headers["content-type"] ?? "");
-      if (!/^application\/(?:[a-z0-9.+-]+\+)?json(?:\s*;|$)/i.test(contentType)) {
-        return fail(new SourcePolicyError("source_response_type", 422));
+      let website: WebsiteCheck;
+      try { website = describeConnection(source, response); } catch (error) {
+        reject(error); response.destroy(); call.destroy(); return;
       }
-      if (response.headers["content-encoding"] && response.headers["content-encoding"] !== "identity") {
-        return fail(new SourcePolicyError("source_response_encoding", 422));
-      }
+      const decline = (code: SourcePolicyError["code"]) => {
+        resolve({ website, refusal: new SourcePolicyError(code, 422) });
+        response.destroy();
+        call.destroy();
+      };
+      if (website.responseType === "redirect") return decline("source_redirect_rejected");
+      if (website.status === 401 || website.status === 403) return decline("source_access_unavailable");
+      if (website.status !== 200) return decline("source_http_failed");
+      if (website.responseType !== "json") return decline("source_response_type");
+      if (response.headers["content-encoding"] && response.headers["content-encoding"] !== "identity") return decline("source_response_encoding");
+      if (Number(response.headers["content-length"]) > defaultHttpResponseLimits.maxBodyBytes) return decline("source_response_too_large");
       const chunks: Buffer[] = [];
       let size = 0;
       response.on("data", (chunk: Buffer) => {
@@ -56,7 +91,7 @@ function readResponse(source: PreparedSource, signal: AbortSignal): Promise<Buff
       response.on("error", reject);
       response.on("end", () => {
         if (!response.complete) reject(new SourcePolicyError("source_response_invalid", 502));
-        else resolve(Buffer.concat(chunks));
+        else resolve({ website, bytes: Buffer.concat(chunks) });
       });
     });
     call.on("error", reject);
@@ -88,10 +123,10 @@ function listFields(body: unknown): SourceField[] {
 }
 
 /** Free application preflight. The later Primus response must pass its own guard. */
-export function createSourceInspector(): InspectSource {
+export function createSourceInspector(): InspectSource & { check: CheckSource } {
   let active = 0;
   const activeSources = new Map<string, number>();
-  return async (source, claims) => {
+  async function inspect(source: PreparedSource, claims?: readonly Claim[]) {
     if (source.method !== "GET" || source.templateId || source.profileId || source.credentialRef) {
       throw new ProofExecutionError("proof_source_flow_required");
     }
@@ -101,7 +136,9 @@ export function createSourceInspector(): InspectSource {
     activeSources.set(source.hostname, count + 1);
     const signal = AbortSignal.timeout(8000);
     try {
-      const bytes = await readResponse(source, signal);
+      const response = await readResponse(source, signal);
+      if (!response.bytes) return { website: response.website, refusal: response.refusal };
+      const bytes = response.bytes;
       const guard = new HttpResponseGuard();
       guard.push(Buffer.from("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " + bytes.length + "\r\n\r\n"));
       guard.push(bytes);
@@ -110,8 +147,9 @@ export function createSourceInspector(): InspectSource {
         if (claims) validateSelectedClaimTypes(body, claims);
         fields = listFields(body);
       });
-      if (!fields.length && !claims) throw new SourcePolicyError("source_no_fields", 422);
-      return sourcePreviewSchema.parse({ checkedAt: new Date().toISOString(), sourceUrl: source.url, fields, verified: false });
+      if (!fields.length && !claims) return { website: response.website, refusal: new SourcePolicyError("source_no_fields", 422) };
+      const preview = sourcePreviewSchema.parse({ checkedAt: response.website.checkedAt, sourceUrl: source.url, fields, verified: false });
+      return { website: response.website, preview };
     } catch (error) {
       if (error instanceof SourcePolicyError || error instanceof ProofExecutionError) throw error;
       if (signal.aborted) throw new SourcePolicyError("source_timeout", 504);
@@ -126,5 +164,15 @@ export function createSourceInspector(): InspectSource {
       if (remaining) activeSources.set(source.hostname, remaining);
       else activeSources.delete(source.hostname);
     }
+  }
+  const data: InspectSource = async (source, claims) => {
+    const result = await inspect(source, claims);
+    if (!result.preview) throw result.refusal ?? new SourcePolicyError("source_response_invalid", 502);
+    return result.preview;
   };
+  const check: CheckSource = async source => {
+    const result = await inspect(source);
+    return { website: result.website, preview: result.preview, reason: result.refusal?.message };
+  };
+  return Object.assign(data, { check });
 }

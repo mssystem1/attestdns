@@ -10,6 +10,7 @@
     { "source": "/attestdns/:path*", "headers": [{ "key": "X-Content-Type-Options", "value": "nosniff" }, { "key": "Referrer-Policy", "value": "no-referrer" }, { "key": "X-Frame-Options", "value": "DENY" }] }
   ],
   "rewrites": [
+    { "source": "/openapi.json", "destination": "/api/index?__attestdnsRoute=openapi.json" },
     { "source": "/attestdns/api/:path*", "destination": "/api/index?__attestdnsRoute=:path*" },
     { "source": "/attestdns/assets/:asset*", "destination": "/assets/:asset*" },
     { "source": "/attestdns/example-data.json", "destination": "/example-data.json" },

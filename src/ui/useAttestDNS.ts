@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { stringToHex } from "viem";
-import { requestedClaims, sourcePreviewSchema, verifyRequestSchema, type Catalog, type SourceField } from "../shared/contracts";
+import { requestedClaims, sourceCheckSchema, verifyRequestSchema, type Catalog, type SourceCheck, type SourceField } from "../shared/contracts";
 import { connectWallet, createWalletPaidFetch, disconnectWallet, getInjectedProvider, wasWalletDisconnected, type WalletConnection } from "../pulse/wallet";
 import { fetchNetworkBalances, switchWalletNetwork } from "../pulse/networks";
 import { accessHeaders, apiBase, jsonRequest, reviewRequest, usdc, type Claim, type Receipt, type Review, type UiJob } from "./api";
@@ -12,12 +12,21 @@ export function newClaim(field: SourceField, existing: readonly Claim[]): Claim 
   return { name: "field" + index, path: field.path, operation: "reveal" };
 }
 const recoveryKey = (wallet: string) => "attestdns:recovery:" + wallet.toLowerCase();
+function saveFile(filename: string, content: string, type: string) {
+  const url = URL.createObjectURL(new Blob([content], { type }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(url);
+}
 export function useAttestDNS() {
   const [wallet, setWallet] = useState<WalletConnection | null>(null);
   const [drawer, setDrawer] = useState(false); const [balances, setBalances] = useState<{ native: number; payment: number } | null>(null);
   const [balanceLoading, setBalanceLoading] = useState(false); const [chain, setChain] = useState("");
   const [url, setUrl] = useState(""); const [claims, setClaims] = useState<Claim[]>([]);
   const [fields, setFields] = useState<SourceField[]>([]);
+  const [sourceCheck, setSourceCheck] = useState<SourceCheck | null>(null);
   const [sourceError, setSourceError] = useState("");
   const [catalog, setCatalog] = useState<Catalog | null>(null); const [review, setReview] = useState<Review | null>(null);
   const [busy, setBusy] = useState(""); const [error, setError] = useState("");
@@ -109,16 +118,21 @@ export function useAttestDNS() {
   async function connect(method: "okx" | "other") { await action(async () => { const connected = await connectWallet("base", method, { fresh: method === "other" }); setWallet(connected); setDrawer(true); }, "Connecting wallet"); }
   function edit(index: number, patch: Partial<Claim>) { setReview(null); setClaims(list => list.map((claim, i) => i === index ? { ...claim, ...patch } : claim)); }
   function changeSource(target: string) {
-    setUrl(target); setFields([]); setSourceError(""); setReview(null);
+    setUrl(target); setFields([]); setSourceCheck(null); setSourceError(""); setReview(null);
   }
   async function loadSource(target = url, example = false, previous?: readonly Claim[]) {
     await action(async () => {
-      changeSource(target.trim());
+      const address = target.trim();
+      const targetUrl = /^[a-z][a-z\d+.-]*:/i.test(address) ? address : "https://" + address;
+      changeSource(targetUrl);
       try {
-        const { data } = await jsonRequest("/source/preview", {
-          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ targetUrl: target.trim() }),
+        const { data } = await jsonRequest("/source/check", {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ targetUrl }),
         });
-        const preview = sourcePreviewSchema.parse(data);
+        const checked = sourceCheckSchema.parse(data);
+        setSourceCheck(checked); setUrl(checked.website.url);
+        const preview = checked.preview;
+        if (!preview) { setClaims([]); return; }
         const first = preview.fields[0];
         if (!first) throw new Error("The source has no supported fields to select.");
         setUrl(preview.sourceUrl); setFields(preview.fields);
@@ -129,7 +143,7 @@ export function useAttestDNS() {
       } catch (error) {
         setSourceError(error instanceof Error && error.name !== "ZodError" ? error.message : "The source preview is unavailable. Try again.");
       }
-    }, "Reading available data (free)");
+    }, "Checking website and data");
   }
   async function reviewClaim() {
     if (!wallet) { setDrawer(true); return; }
@@ -209,8 +223,11 @@ export function useAttestDNS() {
     }, item.stage === "completed" ? "Opening report" : "Opening verification details");
   }
   async function cancel() { if (!job) return; await action(async () => { const { data } = await jsonRequest("/jobs/" + job.id, { method: "DELETE", headers: accessHeaders(recovery, session) }); setJob(data.job); }, "Cancelling"); }
-  function download() { if (!receipt) return; const url = URL.createObjectURL(new Blob([JSON.stringify(receipt, null, 2)], { type: "application/json" })); const link = document.createElement("a"); link.href = url; link.download = receipt.id + ".json"; link.click(); URL.revokeObjectURL(url); }
-  function downloadReport() { if (!receipt) return; const content = reportMarkdown(verificationReport(receipt)); const url = URL.createObjectURL(new Blob([content], { type: "text/markdown" })); const link = document.createElement("a"); link.href = url; link.download = receipt.id + "-report.md"; link.click(); URL.revokeObjectURL(url); }
+  function download() { if (receipt) saveFile(receipt.id + ".json", JSON.stringify(receipt, null, 2), "application/json"); }
+  function downloadReport() { if (receipt) saveFile(receipt.id + "-report.md", reportMarkdown(verificationReport(receipt)), "text/markdown"); }
+  function downloadWebsiteCheck() {
+    if (sourceCheck) saveFile(sourceCheck.website.hostname + "-https-check.json", JSON.stringify(sourceCheck.website, null, 2), "application/json");
+  }
   function verifyAgain() {
     if (!receipt?.request.targetUrl) return;
     const request = receipt.request;
@@ -219,7 +236,7 @@ export function useAttestDNS() {
     void loadSource(request.targetUrl, false, requestedClaims(request));
   }
   return { wallet, address, drawer, setDrawer, balances, balanceLoading, chain, url, changeSource, claims, setClaims, catalog, review, setReview,
-    busy, error, setError, sourceError, job, receipt, history, next, historyOpen, clock, resultRef, available, active, enough, action, fields, loadSource, downloadReport,
+    busy, error, setError, sourceError, sourceCheck, job, receipt, history, next, historyOpen, clock, resultRef, available, active, enough, action, fields, loadSource, downloadReport, downloadWebsiteCheck,
     editRequest: () => { setJob(null); setReceipt(null); setReview(null); document.getElementById("source")?.focus(); },
     refreshBalances, connect, edit, reviewClaim, pay, openHistory, resume, cancel, download, verifyAgain,
     switchNetwork: () => action(async () => { if (wallet) { await switchWalletNetwork(wallet.provider, "base"); await refreshBalances(); } }, "Switching to Base"),

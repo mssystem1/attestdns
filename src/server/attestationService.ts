@@ -2,8 +2,8 @@ import { randomBytes } from "node:crypto";
 import { encodePaymentResponseHeader } from "@x402/core/http";
 import type { Hex } from "viem";
 import { requestedClaims, verifyRequestSchema, type VerifyRequest } from "../shared/contracts.js";
-import type { InspectSource } from "./sourcePreview.js";
-import { basePaymentChallenge, createBasePaymentQuote, verifyBasePayment, BasePaymentError, type BasePaymentQuote, type BasePaymentVerification, type VerifyBaseAuthorization } from "./basePayment.js";
+import type { CheckSource, InspectSource } from "./sourcePreview.js";
+import { basePaymentChallenge, createBasePaymentQuote, paymentResourceUrl, verifyBasePayment, BasePaymentError, type BasePaymentQuote, type BasePaymentVerification, type VerifyBaseAuthorization } from "./basePayment.js";
 import type { BasePaymentConfiguration } from "./paymentConfig.js";
 import type { PublicProofEngine, VerifiedPublicProof } from "./publicProofEngine.js";
 import { ProofExecutionError } from "./publicProofProtocol.js";
@@ -34,6 +34,7 @@ const tokenPattern = /^[A-Za-z0-9_-]{43}$/;
 export function createAttestationService(options: {
   store: JournalStore; payment: BasePaymentConfiguration; verifyPayment: VerifyBaseAuthorization;
   inspectSource: InspectSource;
+  checkSource?: CheckSource;
   settlement: SettlementAdapter; engine: PublicProofEngine; sourcePolicy?: SourcePolicy; now?: () => number;
 }) {
   const { store } = options; const now = options.now ?? Date.now;
@@ -117,16 +118,23 @@ export function createAttestationService(options: {
     } finally { if (controllers.get(id) === controller) controllers.delete(id); }
   }
   return {
+    async checkSource(targetUrl: string) {
+      if (!options.checkSource) throw new SourcePolicyError("source_connection_failed", 503);
+      const request = verifyRequestSchema.parse({ targetUrl, parsePath: "$", recipient: "0x1111111111111111111111111111111111111111" });
+      return options.checkSource(await policy.prepare(request));
+    },
     async preview(targetUrl: string) {
       const request = verifyRequestSchema.parse({ targetUrl, parsePath: "$", recipient: "0x1111111111111111111111111111111111111111" });
       return options.inspectSource(await policy.prepare(request));
     },
-    async request(request: VerifyRequest, input: { idempotencyKey?: string; recoveryToken?: string; quoteId?: string; paymentHeader?: string }) {
+    async request(request: VerifyRequest, input: { idempotencyKey?: string; recoveryToken?: string; quoteId?: string; paymentHeader?: string; marketplace?: boolean }) {
       const idem = input.idempotencyKey ?? capability();
       const recovery = input.recoveryToken ?? capability();
       if (!idemPattern.test(idem) || !tokenPattern.test(recovery)) throw new BasePaymentError("payment_quote_invalid");
       let record = await store.get<QuoteRecord>(quoteKey(idem));
       if (record && record.recoveryDigest !== digest(recovery)) throw new AttestationAccessError();
+      const resource = paymentResourceUrl(options.payment, input.marketplace);
+      if (record && record.quote.resource.url !== resource) throw new BasePaymentError("payment_request_changed");
       // Recovery of an existing job does not repeat DNS or payment verification after a nonce is consumed.
       if (record) {
         const existing = await store.get<AttestationJob>(key(record.jobId));
@@ -150,10 +158,10 @@ export function createAttestationService(options: {
         }
       }
       if (!record) {
-        record = { quote: createBasePaymentQuote(options.payment, source, idem, now()), recoveryDigest: digest(recovery), jobId: "att_" + randomBytes(16).toString("hex"), preflightChecked: true };
+        record = { quote: createBasePaymentQuote(options.payment, source, idem, now(), input.marketplace), recoveryDigest: digest(recovery), jobId: "att_" + randomBytes(16).toString("hex"), preflightChecked: true };
         if (!await store.create(quoteKey(idem), record, 900)) {
           const old = await store.get<QuoteRecord>(quoteKey(idem));
-          if (!old || old.recoveryDigest !== record.recoveryDigest || old.quote.requestHash !== source.requestHash) throw new AttestationConflictError();
+          if (!old || old.recoveryDigest !== record.recoveryDigest || old.quote.requestHash !== source.requestHash || old.quote.resource.url !== resource) throw new AttestationConflictError();
           record = old;
         }
       }

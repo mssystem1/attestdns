@@ -51,6 +51,18 @@ async function fixture(context: TestContext, options: { holdProof?: boolean; los
     return { ...evidence, proof: { ...evidence.proof, recipient: request.recipient, data: "{}" }, claims: [{ name: "status", operation: "equals", assertion: "satisfied" }] };
   } };
   const service = createAttestationService({
+    checkSource: async source => {
+      const homepage = ["www.alphabot.app", "www.bybit.com", "www.okx.com"].includes(source.hostname);
+      const redirects = source.hostname === "www.okx.com";
+      const checkedAt = new Date().toISOString();
+      return {
+        website: { url: source.url, hostname: source.hostname, checkedAt, status: redirects ? 302 : 200,
+          responseType: redirects ? "redirect" : homepage ? "webpage" : "json", dnssec: "insecure",
+          redirectHost: redirects ? source.hostname : undefined },
+        preview: homepage ? undefined : { checkedAt, sourceUrl: source.url, verified: false,
+          fields: [{ path: "$.status", label: "Status", type: "text", numeric: false }] },
+      };
+    },
     inspectSource: async source => {
       if (source.hostname === "www.alphabot.app") throw new SourcePolicyError("source_response_type", 422);
       return { checkedAt: new Date().toISOString(), sourceUrl: source.url, verified: false,
@@ -167,13 +179,18 @@ test("browser fixture: zero-ETH Base purchase, declined signing, export, reload,
   assert.equal(await page.getByRole("heading", { name: "Report ready", exact: true }).count(), 0);
 });
 
-test("browser fixture: a homepage is rejected during free preview and the example guides field selection", async context => {
+test("browser fixture: an HTTPS homepage gives a free result and the example guides field selection", async context => {
   const { page, state, methods } = await fixture(context);
-  await page.getByRole("textbox", { name: "Public data API address", exact: true }).fill("https://www.alphabot.app/");
-  await page.getByRole("button", { name: "Preview fields", exact: true }).click();
-  const alert = page.getByRole("alert");
-  await alert.waitFor();
-  assert.match(await alert.innerText(), /did not return JSON data/);
+  const input = page.getByRole("textbox", { name: "Website or public API address", exact: true });
+  const check = page.getByRole("button", { name: "Check source", exact: true });
+  await input.fill("https://www.bybit.com/");
+  await check.click();
+  await page.getByText("Valid HTTPS connection", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "Check Bybit maintenance API", exact: true }).waitFor();
+  await input.fill("https://www.okx.com/");
+  await check.click();
+  await page.getByText("Redirect returned · HTTP 302", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "Check OKX server time", exact: true }).waitFor();
   assert.equal(await page.getByRole("button", { name: "Pay & verify →", exact: true }).count(), 0);
   await page.getByRole("button", { name: "Try the public example", exact: true }).click();
   await page.getByRole("combobox", { name: "Data field", exact: true }).waitFor();
@@ -195,10 +212,11 @@ test("browser fixture: cancellation stops proof work before settlement and survi
 test("browser fixture: chain changes invalidate review and preserve the draft for Base return", async context => {
   const { page, state, methods, connect, closeDrawer, review } = await fixture(context);
   await connect(); await closeDrawer(); await review();
+  const reviewedSource = await page.locator("#source").inputValue();
   state.chain = "0x1"; await page.evaluate(() => (window as any).fixtureChainChanged("0x1"));
   const switchButton = page.getByRole("button", { name: "Switch to Base", exact: true }); await switchButton.waitFor();
   assert.equal(await page.getByRole("button", { name: "Pay & verify \u2192", exact: true }).count(), 0);
-  assert.equal(await page.locator("#source").inputValue(), "https://raw.githack.com/mssystem1/attestdns/main/fixtures/public-source.json");
+  assert.equal(await page.locator("#source").inputValue(), reviewedSource);
   await switchButton.click(); await switchButton.waitFor({ state: "detached" });
   await page.getByRole("button", { name: "Review source & fee \u2192", exact: true }).click();
   await page.getByRole("button", { name: "Pay & verify \u2192", exact: true }).waitFor();
@@ -208,6 +226,7 @@ test("browser fixture: chain changes invalidate review and preserve the draft fo
 test("browser fixture: funding keeps the reviewed source and waits for a confirmed balance", async context => {
   const { page, state, connect, closeDrawer, review } = await fixture(context, { payment: 0n });
   await connect(); await closeDrawer(); await review();
+  const reviewedSource = await page.locator("#source").inputValue();
   await page.getByRole("button", { name: "Fund USDC to continue \u2192", exact: true }).click();
   await page.getByRole("textbox", { name: "ETH swap amount", exact: true }).fill("0.00001");
   await page.getByRole("button", { name: "Get live native-USDC quote", exact: true }).click();
@@ -217,7 +236,7 @@ test("browser fixture: funding keeps the reviewed source and waits for a confirm
   await page.getByText("Top up USDC", { exact: true }).waitFor();
   state.payment = 50000n; await page.getByRole("button", { name: "Refresh", exact: true }).click();
   await page.getByText("Ready to pay", { exact: true }).waitFor(); await closeDrawer();
-  assert.equal(await page.locator("#source").inputValue(), "https://raw.githack.com/mssystem1/attestdns/main/fixtures/public-source.json");
+  assert.equal(await page.locator("#source").inputValue(), reviewedSource);
   await pay(page); await ready(page); assert.equal(state.proofs, 1); assert.equal(state.settlements, 1);
 });
 

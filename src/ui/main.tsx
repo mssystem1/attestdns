@@ -10,6 +10,18 @@ import "./styles.css";
 
 type Model = ReturnType<typeof useAttestDNS>;
 const exampleSource = "https://www.ai-pulse.tech/attestdns/example-data.json";
+const githubStatus = "https://www.githubstatus.com/api/v2/status.json";
+const providerSources: Record<string, { name: string; url: string; docs: string; claim?: Claim }> = {
+  "www.okx.com": {
+    name: "OKX server time", url: "https://www.okx.com/api/v5/public/time",
+    docs: "https://www.okx.com/docs-v5/en/#public-data-rest-api-get-system-time",
+    claim: { name: "serverTime", path: "$.data[0].ts", operation: "reveal" },
+  },
+  "www.bybit.com": {
+    name: "Bybit maintenance API", url: "https://api.bybit.com/v5/system/status",
+    docs: "https://bybit-exchange.github.io/docs/v5/system-status",
+  },
+};
 const labels: Record<string, string> = {
   payment_authorized: "Payment authorized",
   proving: "Creating your Primus proof",
@@ -43,19 +55,23 @@ function SourceForm({ m }: { m: Model }) {
       else void m.loadSource();
     }}>
       <fieldset disabled={Boolean(m.busy || m.active)}>
-        <label htmlFor="source">Public data API address</label>
+        <label htmlFor="source">Website or public API address</label>
         <div className="attest-source-row">
-          <input id="source" type="url" required value={m.url} onChange={event => m.changeSource(event.target.value)}
-            placeholder="https://provider.example/api/record" autoComplete="off" spellCheck={false}
+          <input id="source" type="text" inputMode="url" required value={m.url} onChange={event => m.changeSource(event.target.value)}
+            placeholder="provider.example or https://provider.example/api/record" autoComplete="off" spellCheck={false}
             aria-describedby={m.sourceError ? "source-help source-error" : "source-help"}
             aria-invalid={m.sourceError ? true : undefined}/>
           <button className="attest-secondary" type={hasFields ? "button" : "submit"} disabled={!m.url.trim()}
-            onClick={hasFields ? () => void m.loadSource(m.url, false, m.claims) : undefined}>Preview fields</button>
+            onClick={hasFields ? () => void m.loadSource(m.url, false, m.claims) : undefined}>Check source</button>
         </div>
-        <p id="source-help" className="attest-help">Use a public HTTPS address that returns JSON data. Previewing is free.</p>
-        <button className="attest-link" type="button" onClick={() => void m.loadSource(exampleSource, true)}>Try the public example</button>
+        <p id="source-help" className="attest-help">Check a website’s HTTPS connection or preview the data you could verify from a public API. Both are free.</p>
+        <div className="attest-source-examples">
+          <button className="attest-link" type="button" onClick={() => void m.loadSource(exampleSource, true)}>Try the public example</button>
+          <button className="attest-link" type="button" onClick={() => void m.loadSource(githubStatus, false,
+            [{ name: "serviceStatus", path: "$.status.description", operation: "reveal" }])}>Check GitHub service status</button>
+        </div>
         {m.sourceError && <p id="source-error" className="attest-form-error" role="alert">{m.sourceError}</p>}
-        {m.busy === "Reading available data (free)" && <p className="attest-help" role="status">Checking the source…</p>}
+        {m.busy === "Checking website and data" && <p className="attest-help" role="status">Checking the source…</p>}
 
         {hasFields && <div className="attest-claim-area">
           <div className="attest-section-head">
@@ -132,7 +148,38 @@ function findingPlan(claim: Claim) {
   return label + " meets minimum " + (claim.value || "…");
 }
 
+function WebsiteResult({ m }: { m: Model }) {
+  const check = m.sourceCheck!;
+  const site = check.website;
+  const suggested = providerSources[site.hostname] ?? providerSources["www." + site.hostname];
+  const result = site.responseType === "redirect" ? "Redirect returned" : site.status >= 400 ? "Request declined by the source" :
+    site.responseType === "webpage" ? "Website page returned" : "Source responded";
+  return <aside className="attest-card attest-review-card" aria-labelledby="website-title">
+    <div className="attest-section-head"><h2 id="website-title">Website check</h2><span className="attest-result-tag">Free</span></div>
+    <div className="attest-preview-sheet">
+      <span className="attest-preview-title">Valid HTTPS connection</span>
+      <p>AttestDNS connected to <strong>{site.hostname}</strong> using a valid certificate for that host.</p>
+    </div>
+    <dl className="attest-details">
+      <dt>Host</dt><dd>{site.hostname}</dd>
+      <dt>Response</dt><dd>{result} · HTTP {site.status}</dd>
+      {site.redirectHost && <><dt>Redirect host</dt><dd>{site.redirectHost}</dd></>}
+      <dt>DNSSEC</dt><dd>{site.dnssec === "secure" ? "Verified by the resolver" : site.dnssec === "insecure" ? "Unsigned DNS response" : "Unavailable"}</dd>
+      {site.certificateExpiresAt && <><dt>Certificate expires</dt><dd>{new Date(site.certificateExpiresAt).toLocaleDateString()}</dd></>}
+    </dl>
+    <p className="attest-help">These observations describe the connection. To get a report backed by Primus, choose data from a public JSON API.</p>
+    {suggested && suggested.url !== site.url && <div className="attest-buttons">
+      <button className="attest-primary" type="button" disabled={Boolean(m.busy)}
+        onClick={() => void m.loadSource(suggested.url, false, suggested.claim ? [suggested.claim] : undefined)}>Check {suggested.name}</button>
+      <a href={suggested.docs} target="_blank" rel="noreferrer">Official API docs ↗</a>
+    </div>}
+    {site.status >= 400 && check.reason && <p className="attest-help">{check.reason}</p>}
+    <button type="button" className="attest-secondary attest-check-download" onClick={m.downloadWebsiteCheck}>Download website check</button>
+  </aside>;
+}
+
 function ReportReview({ m }: { m: Model }) {
+  if (m.sourceCheck && !m.sourceCheck.preview) return <WebsiteResult m={m}/>;
   const preview = m.review;
   const expired = preview && preview.expiresAt <= m.clock;
   const items = preview?.request.claims ?? (m.fields.length ? m.claims : []);
@@ -274,7 +321,7 @@ function App() {
       <section className="attest-hero">
         <span className="eyebrow">ATTESTDNS BY PULSE x402</span>
         <h1>Verify what a source said.</h1>
-        <p>Save a provider’s status, amount, or other data as a readable report. Each finding records what the source returned, when it was observed, and the Primus proof someone else can verify.</p>
+        <p>Check a website’s HTTPS connection, or turn a public API response into a readable report. Paid reports include the selected findings, observation time, and original Primus proof.</p>
       </section>
       {m.wallet && m.chain && Number(m.chain) !== 8453 && <div className="attest-error" role="status">
         <span>Use Base to pay for a report with USDC.</span>

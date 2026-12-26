@@ -5,6 +5,8 @@ import type { AttestationService } from "./attestationService.js";
 import type { createWalletSessions } from "./walletSession.js";
 import { RequestBudget } from "./requestBudget.js";
 import { verificationReport, reportMarkdown } from "../shared/report.js";
+import { marketplaceReportPath } from "./basePayment.js";
+import { marketplaceAuthorization, marketplaceChallenge } from "./marketplacePayment.js";
 
 const challengeSchema = z.object({ wallet: walletAddressSchema }).strict();
 const sessionSchema = z.object({ wallet: walletAddressSchema, nonce: z.string().max(100), signature: z.string().max(8194) }).strict();
@@ -55,10 +57,46 @@ export function createPurchaseRoutes(service: AttestationService, sessions: Sess
     background(result.run()); response.setHeader("Retry-After", "2");
     return response.status(202).json({ job: result.job, statusUrl: result.job.pollUrl, recoveryToken: result.recoveryToken });
   }));
+  routes.post(marketplaceReportPath, asyncRoute(async (request, response) => {
+    const parsed = verifyRequestSchema.safeParse(request.body);
+    if (!parsed.success) return fail(response, 400, "invalid_request", "Provide an HTTPS data source, a claim and the report recipient.");
+    const header = request.get("PAYMENT-SIGNATURE");
+    const continuation = header ? marketplaceAuthorization(header) : {};
+    const result = await service.request(parsed.data, { ...continuation, marketplace: true });
+    if (result.status === 402) {
+      const challenge = marketplaceChallenge(result.quote, result.idempotencyKey, result.recoveryToken);
+      response.setHeader("PAYMENT-REQUIRED", challenge.header);
+      return response.status(402).json({ ...challenge.protocol, quote: { id: result.quote.id,
+        expiresAt: new Date(result.quote.expiresAt).toISOString(), jobId: result.jobId } });
+    }
+    const work = result.run();
+    background(work);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([work.catch(() => undefined), new Promise<void>(resolve => { timer = setTimeout(resolve, 18_000); })]);
+    } finally { clearTimeout(timer); }
+    const access = { recoveryToken: result.recoveryToken };
+    const receipt = await service.receipt(result.job.id, access);
+    if (receipt) {
+      response.setHeader("PAYMENT-RESPONSE", receipt.paymentResponseHeader);
+      return response.json({ report: verificationReport(receipt), receipt });
+    }
+    const job = await service.job(result.job.id, access);
+    const recovery = { job, statusUrl: job.pollUrl, reportUrl: "/attestdns/api/jobs/" + job.id + "/report",
+      recoveryHeader: "PULSE-RECOVERY-TOKEN", recoveryToken: result.recoveryToken };
+    if (job.stage === "failed" || job.stage === "cancelled") return response.status(422).json(recovery);
+    response.setHeader("Retry-After", "2");
+    return response.status(202).json(recovery);
+  }));
   routes.post("/source/preview", asyncRoute(async (request, response) => {
     const parsed = z.object({ targetUrl: z.string().min(1).max(2048) }).strict().safeParse(request.body);
     if (!parsed.success) return fail(response, 400, "invalid_request", "Enter a valid HTTPS data address.");
     return response.json(await service.preview(parsed.data.targetUrl));
+  }));
+  routes.post("/source/check", asyncRoute(async (request, response) => {
+    const parsed = z.object({ targetUrl: z.string().min(1).max(2048) }).strict().safeParse(request.body);
+    if (!parsed.success) return fail(response, 400, "invalid_request", "Enter a website or public API address.");
+    return response.json(await service.checkSource(parsed.data.targetUrl));
   }));
   routes.post("/auth/challenge", asyncRoute(async (request, response) => {
     const parsed = challengeSchema.safeParse(request.body); if (!parsed.success) return fail(response, 400, "invalid_wallet", "Provide the connected wallet address.");

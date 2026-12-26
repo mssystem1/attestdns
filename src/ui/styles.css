@@ -114,6 +114,8 @@
 .attest-source-row { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; }
 .attest-source-row input,.attest-source-row button { margin:0; }
 .attest-source-row button { min-height:44px; white-space:nowrap; }
+.attest-source-examples { display:flex; flex-wrap:wrap; align-items:center; gap:4px 18px; }
+.attest-check-download { margin-top:14px; }
 .attest-claim-area { border-top:1px solid #ffffff16; margin-top:21px; padding-top:22px; }
 .attest-claims { margin-top:14px; }
 .attest-form-actions { justify-content:space-between; }

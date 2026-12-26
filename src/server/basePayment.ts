@@ -39,6 +39,11 @@ const exactPayloadSchema = z.object({
 }).strict();
 const idempotencyKeySchema = z.string().regex(/^[A-Za-z0-9_-]{16,128}$/);
 const sameAddress = (left: string, right: string) => left.toLowerCase() === right.toLowerCase();
+export const marketplaceReportPath = "/marketplace/report";
+export const marketplaceReportUrl = "https://attestdns.vercel.app/attestdns/api" + marketplaceReportPath;
+export function paymentResourceUrl(configuration: BasePaymentConfiguration, marketplace = false) {
+  return marketplace ? marketplaceReportUrl : configuration.publicOrigin + "/attestdns/api/verify";
+}
 
 export interface BasePaymentQuote {
   readonly id: string;
@@ -53,7 +58,7 @@ export interface BasePaymentQuote {
 
 /** Called only after source preparation. Persistence and capability gates belong to the job orchestrator. */
 export function createBasePaymentQuote(configuration: BasePaymentConfiguration, source: PreparedSource,
-  idempotencyKey: string, now = Date.now()): BasePaymentQuote {
+  idempotencyKey: string, now = Date.now(), marketplace = false): BasePaymentQuote {
   if (!idempotencyKeySchema.safeParse(idempotencyKey).success || !Number.isSafeInteger(now) || now < 0 ||
     source.validatedAt > now || source.destinationExpiresAt <= now || !/^[a-f0-9]{64}$/.test(source.requestHash)) {
     throw new BasePaymentError("payment_quote_invalid");
@@ -65,7 +70,7 @@ export function createBasePaymentQuote(configuration: BasePaymentConfiguration, 
   });
   return Object.freeze({ id: "attq_" + randomBytes(16).toString("hex"), idempotencyKey, requestHash: source.requestHash,
     recipient: source.recipient, createdAt: now, expiresAt: now + configuration.maxTimeoutSeconds * 1000,
-    resource: Object.freeze({ url: configuration.publicOrigin + "/attestdns/api/verify", description: "AttestDNS verified data report with Primus proof", mimeType: "application/json" }),
+    resource: Object.freeze({ url: paymentResourceUrl(configuration, marketplace), description: "AttestDNS verified data report with Primus proof", mimeType: "application/json" }),
     requirements });
 }
 

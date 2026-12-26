@@ -1,8 +1,9 @@
 import { z } from "zod";
 import {
   apiErrorSchema, apiVersion, catalogSchema, jobSchema, paymentOptionSchema,
-  productName, sourcePreviewSchema, verifyRequestSchema,
+  productName, sourceCheckSchema, sourcePreviewSchema, verifyRequestSchema,
 } from "../shared/contracts.js";
+import { marketplaceReportPath } from "./basePayment.js";
 
 function json(schema: object) {
   return { content: { "application/json": { schema } } };
@@ -48,6 +49,16 @@ export const openApi = {
         "502": failure("The source could not be reached or validated"),
       },
     } },
+    "/source/check": { post: {
+      operationId: "checkSource", summary: "Check a public HTTPS website or data API for free",
+      requestBody: { required: true, ...json({ type: "object", required: ["targetUrl"], additionalProperties: false,
+        properties: { targetUrl: { type: "string", maxLength: 2048 } } }) },
+      responses: {
+        "200": { description: "Server-side HTTPS and DNS observations, with selectable fields when the source returns supported JSON", ...json(schemaJson(sourceCheckSchema)) },
+        "422": failure("The HTTPS source is unsupported by the source policy"),
+        "502": failure("The service could not validate or connect to this source"),
+      },
+    } },
     "/verify": { post: {
       operationId: "verify", summary: "Review and purchase a verified data report",
       description: "Choose targetUrl or templateId. Provide claims or parsePath. POST needs a registered read-only source. Reuse the idempotency key and exact request when authorizing or recovering a purchase. Source validation occurs before a quote and before execution.",
@@ -68,6 +79,21 @@ export const openApi = {
         "429": failure("Caller or source concurrency/rate budget exceeded"),
         "502": failure("Source or proof validation failed before settlement"),
         "503": failure("Required capability unavailable"),
+      },
+    } },
+    [marketplaceReportPath]: { post: {
+      operationId: "purchaseMarketplaceReport", summary: "AttestDNS Verified Data Reports",
+      description: "Purchase selected findings from a public HTTPS JSON API with native Base USDC. Include the quote's unchanged accepted.extra in the x402 v2 payment retry. The recipient is the wallet chosen by the purchaser. A completed call returns the report and original Primus receipt. If it is still running, use the returned job URL and recovery token.",
+      tags: ["utilities", "reports", "Primus"],
+      requestBody: { required: true, content: { "application/json": {
+        schema: { $ref: "#/components/schemas/VerifyRequest" },
+        example: { targetUrl: "https://www.githubstatus.com/api/v2/status.json", parsePath: "$.status.description", recipient: "0x1111111111111111111111111111111111111111" },
+      } } },
+      responses: {
+        "200": { description: "Verified data report and the original Primus proof receipt" },
+        "202": { description: "Authorization accepted. Poll the returned job URL with the recovery capability." },
+        "402": { description: "Exact Base USDC terms with a quote continuation in accepted.extra", headers: { "PAYMENT-REQUIRED": { schema: { type: "string" } } } },
+        "422": failure("The source or claim could not be verified"),
       },
     } },
     "/jobs/{id}": {

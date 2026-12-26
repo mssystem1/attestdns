@@ -25,6 +25,24 @@ export const sourcePreviewSchema = z.object({
 }).strict();
 export type SourcePreview = z.infer<typeof sourcePreviewSchema>;
 export type SourceField = SourcePreview["fields"][number];
+export const websiteCheckSchema = z.object({
+  url: z.string().url(),
+  hostname: z.string().max(253),
+  checkedAt: z.string().datetime(),
+  status: z.number().int().min(100).max(599),
+  responseType: z.enum(["json", "webpage", "redirect", "other"]),
+  dnssec: z.enum(["secure", "insecure", "unavailable"]),
+  tlsProtocol: z.string().max(24).optional(),
+  certificateExpiresAt: z.string().datetime().optional(),
+  redirectHost: z.string().max(253).optional(),
+}).strict();
+export const sourceCheckSchema = z.object({
+  website: websiteCheckSchema,
+  preview: sourcePreviewSchema.optional(),
+  reason: z.string().max(512).optional(),
+}).strict();
+export type WebsiteCheck = z.infer<typeof websiteCheckSchema>;
+export type SourceCheck = z.infer<typeof sourceCheckSchema>;
 
 export const claimSchema = z.object({
   name: z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/),
