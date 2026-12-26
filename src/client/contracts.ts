@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { apiVersion, productName, verifyRequestSchema, walletAddressSchema, websiteCheckSchema } from "../shared/contracts.js";
+import { apiVersion, productName, verifyRequestSchema, walletAddressSchema, websiteCheckSchema, type QuoteRecovery } from "../shared/contracts.js";
 import { attestationSchema } from "../server/primusVerifier.js";
 import { checkedResponseSchema, sourceValidationSchema } from "../server/publicProofProtocol.js";
 
@@ -28,7 +28,9 @@ export const buyerErrors = {
 } as const;
 export type BuyerCode = keyof typeof buyerErrors;
 export class BuyerError extends Error {
-  constructor(readonly code: BuyerCode) { super(buyerErrors[code]); this.name = "BuyerError"; }
+  constructor(readonly code: BuyerCode, readonly quoteFailure?: {
+    code: string; message: string; paymentState: "not_requested"; retryable: boolean; upstreamStatus?: number; recovery?: QuoteRecovery;
+  }) { super(buyerErrors[code]); this.name = "BuyerError"; }
 }
 
 const hash = z.string().regex(/^[a-f0-9]{64}$/);

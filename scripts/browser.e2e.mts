@@ -29,7 +29,7 @@ before(async () => {
 });
 after(async () => { if (web) { web.httpServer.closeAllConnections(); await new Promise<void>(resolve => web!.httpServer.close(() => resolve())); } });
 
-async function fixture(context: TestContext, options: { holdProof?: boolean; holdCheckpoint?: boolean; losePaidResponse?: boolean; payment?: bigint } = {}) {
+async function fixture(context: TestContext, options: { holdProof?: boolean; holdCheckpoint?: boolean; losePaidResponse?: boolean; payment?: bigint; denyData?: boolean } = {}) {
   assert.ok(chrome, "Install Chrome or set ATTESTDNS_TEST_CHROME. No automatic browser download is performed.");
   const account = privateKeyToAccount(generatePrivateKey()); const store = createMemoryJournal();
   const state = { connected: false, decline: false, chain: "0x2105", payment: options.payment ?? 1_000_000n,
@@ -62,6 +62,10 @@ async function fixture(context: TestContext, options: { holdProof?: boolean; hol
         tlsProtocol: "TLSv1.3", redirectHost: redirects ? source.hostname : undefined };
     },
     inspectSource: async source => {
+      if (options.denyData && source.url.endsWith("/example-data.json")) throw new SourcePolicyError("source_redirect_rejected", 422,
+        { upstreamStatus: 302, recovery: { action: "review_redirect", targetUrl: "https://www.ai-pulse.tech/attestdns/updated-example-data.json" } });
+      if (options.denyData) throw new SourcePolicyError("source_access_unavailable", 422,
+        { upstreamStatus: 403, recovery: { action: "review_website_report" } });
       if (source.hostname === "www.alphabot.app") throw new SourcePolicyError("source_response_type", 422);
       return { checkedAt: new Date().toISOString(), sourceUrl: source.url, verified: false,
         fields: [{ path: "$.status", label: "Status", type: "text", numeric: false }] };
@@ -224,6 +228,37 @@ test("browser fixture: report choices follow the entered URL and a paid access r
   await page.getByRole("button", { name: "Open report", exact: true }).click();
   await page.getByRole("heading", { name: "Website connection report", exact: true }).waitFor();
   assert.equal(state.settlements, 1);
+});
+
+test("browser fixture: a reviewed redirect keeps the data request and an access denial offers a connection report", async context => {
+  const { page, state, methods, connect, closeDrawer } = await fixture(context, { denyData: true });
+  await connect(); await closeDrawer();
+  const url = "https://www.ai-pulse.tech/attestdns/example-data.json";
+  const destination = "https://www.ai-pulse.tech/attestdns/updated-example-data.json";
+  await page.getByLabel("Website or API address", { exact: true }).fill(url);
+  await page.getByRole("radio", { name: /^PULSE sample data/ }).check();
+  await page.getByRole("button", { name: "Review price →", exact: true }).click();
+  await page.getByRole("button", { name: "Use redirect address", exact: true }).click();
+  assert.equal(await page.locator("#source").inputValue(), destination);
+  assert.equal(await page.getByRole("radio", { name: /^PULSE sample data/ }).isChecked(), true);
+  const denied = page.waitForResponse(response => response.url().endsWith("/attestdns/api/verify") && response.status() === 422);
+  await page.getByRole("button", { name: "Review price →", exact: true }).click();
+  const refusal = await denied;
+  assert.equal(refusal.request().postDataJSON().targetUrl, destination);
+  assert.equal(refusal.request().postDataJSON().parsePath, "$.status");
+  const { error } = await refusal.json();
+  assert.equal(error.paymentState, "not_requested");
+  assert.equal(error.upstreamStatus, 403);
+  assert.equal(await refusal.headerValue("PAYMENT-REQUIRED"), null);
+  await page.getByRole("button", { name: "Choose connection report", exact: true }).click();
+  const request = page.waitForRequest(req => req.url().endsWith("/attestdns/api/verify") && req.method() === "POST");
+  await page.getByRole("button", { name: "Review price →", exact: true }).click();
+  const body = (await request).postDataJSON();
+  assert.equal(body.reportType, "website");
+  assert.equal(body.targetUrl, destination);
+  await page.getByRole("heading", { name: "Confirm your report", exact: true }).waitFor();
+  assert.equal(methods.includes("eth_signTypedData_v4"), false);
+  assert.equal(state.settlements, 0);
 });
 
 test("browser fixture: cancellation before settlement prevents paid work and survives reload", async context => {

@@ -27,6 +27,7 @@ function statusLabel(job: UiJob) {
 
 function SourceForm({ m }: { m: Model }) {
   const choices = m.sourcePreset ? [connectionChoice, m.sourcePreset] : [];
+  const recovery = m.sourceError?.recovery;
   return <form className="attest-card attest-form" onSubmit={event => { event.preventDefault(); void m.reviewReport(); }}>
     <h2 id="report-form-title" tabIndex={-1}>Enter your source</h2>
     <fieldset disabled={Boolean(m.busy || m.active)}>
@@ -46,10 +47,22 @@ function SourceForm({ m }: { m: Model }) {
           </label>)}
         </div>
       </fieldset>}
-      {m.sourceError && <p id="source-error" className="attest-form-error" role="alert">{m.sourceError}</p>}
+      {m.sourceError && <div className="attest-form-error">
+        <p id="source-error" role="alert">{m.sourceError.message}</p>
+        {recovery?.action === "review_website_report" && m.preset && <>
+          <p>A connection report records how this address responds and includes the available HTTPS and DNS evidence.</p>
+          <button className="attest-secondary" type="button" onClick={() => m.chooseReport("website")}>Choose connection report</button>
+        </>}
+        {recovery?.action === "review_redirect" && <>
+          <p>Redirect destination <code>{recovery.targetUrl}</code></p>
+          <button className="attest-secondary" type="button" onClick={() => m.useRedirectAddress(recovery.targetUrl)}>Use redirect address</button>
+        </>}
+        {recovery && <p>The quote stopped before payment.</p>}
+      </div>}
       <button className="attest-primary attest-price-button" type="submit"
-        disabled={!m.available || !m.url.trim()}>
-        {m.busy === "Preparing your price" ? m.busy + "…" : m.wallet ? "Review price →" : "Connect wallet to review →"}
+        disabled={!m.available || !m.url.trim() || m.retrySeconds > 0}>
+        {m.retrySeconds > 0 ? "Retry in " + m.retrySeconds + "s" : m.busy === "Preparing your price" ? m.busy + "…"
+          : m.wallet ? "Review price →" : "Connect wallet to review →"}
       </button>
     </fieldset>
   </form>;

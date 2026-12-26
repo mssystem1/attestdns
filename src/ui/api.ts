@@ -1,4 +1,4 @@
-import type { VerifyRequest, Claim } from "../shared/contracts";
+import { quoteRecoverySchema, type VerifyRequest, type Claim, type QuoteRecovery } from "../shared/contracts";
 export type { Claim, VerifyRequest };
 export const baseAsset = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 export const apiBase = "/attestdns/api";
@@ -12,11 +12,18 @@ export interface Review { request: VerifyRequest; idempotencyKey: string; recove
   terms: { network: string; asset: string; amount: string; payTo: string }; }
 export const usdc = (atomic: string) => { const value = BigInt(atomic); const fraction = (value % 1_000_000n).toString().padStart(6, "0").replace(/0+$/, ""); return (value / 1_000_000n).toString() + (fraction ? "." + fraction : ""); };
 export function freshToken() { return btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); }
+export class ApiRequestError extends Error {
+  constructor(message: string, readonly recovery?: QuoteRecovery) { super(message); this.name = "ApiRequestError"; }
+}
 export async function jsonRequest(path: string, init: RequestInit = {}) {
   const signal = init.signal ? AbortSignal.any([init.signal, AbortSignal.timeout(20_000)]) : AbortSignal.timeout(20_000);
   const response = await fetch(apiBase + path, { ...init, cache: "no-store", credentials: "omit", headers: { Accept: "application/json", ...init.headers }, signal });
   const data = await response.json().catch(() => ({}));
-  if (!response.ok && response.status !== 402) throw new Error(typeof data.error?.message === "string" ? data.error.message : "AttestDNS is unavailable. Retry the same job.");
+  if (!response.ok && response.status !== 402) {
+    const recovery = quoteRecoverySchema.safeParse(data.error?.recovery);
+    throw new ApiRequestError(typeof data.error?.message === "string" ? data.error.message : "AttestDNS is unavailable. Retry the same job.",
+      data.error?.paymentState === "not_requested" && recovery.success ? recovery.data : undefined);
+  }
   return { response, data };
 }
 export const accessHeaders = (recoveryToken?: string, session?: string): Record<string, string> => ({

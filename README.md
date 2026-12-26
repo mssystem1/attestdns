@@ -1,26 +1,46 @@
 # AttestDNS by PULSE x402
 
-AttestDNS sells one source verification report per x402 payment. Enter a website or API address to check its HTTPS certificate, DNSSEC status and HTTP response. A supported API address also offers a data report for its published result, with an independently checked Primus proof when available. Review the Base USDC fee and pay once. Open the findings in the app, download the evidence, or reopen the report in wallet history. [Open AttestDNS](https://ai-pulse.tech/attestdns/).
+AttestDNS turns a public HTTPS source into a report that a buyer or agent can use as evidence. Paste a website or API address, review what will be checked, and pay once in native Base USDC. Read the findings in the app, download the report, or reopen it from the paying wallet's history.
 
-Agents purchase through `POST /attestdns/api/verify` or the standard marketplace endpoint. Send `reportType: "website"` with a public URL for a connection report. Supply `parsePath` or `claims` for provider data. Retrieve `GET /attestdns/api/jobs/{id}/report` as JSON or with `?format=markdown`. Use the same wallet history session or job recovery capability to retrieve `/jobs/{id}/receipt` when there is an original Primus proof. [Live API contract](https://www.ai-pulse.tech/attestdns/api/openapi.json) · [Agent buyer](docs/AGENT_BUYER.md) · [Base listing](docs/TERMIX.md).
+[Open AttestDNS](https://ai-pulse.tech/attestdns/) · [TermiX Base marketplace](https://www.agent.family/base/x402/cmy4jzsxi2phj1j01nka86j2v) · [OpenAPI](https://www.ai-pulse.tech/attestdns/api/openapi.json) · [Agent buyer guide](docs/AGENT_BUYER.md)
 
-The user selected AttestDNS as the product name. Product source lives in `apps/attestdns`, alongside `apps/thesisstamp`. The separate public GitHub repository supports Primus team assessment and carries the product and its integration contract. Implemented milestone evidence is maintained in [the 24-milestone plan](docs/MILESTONES.md).
+## What a report contains
 
-## Current implementation
+| Report | What it answers | Evidence included |
+| --- | --- | --- |
+| **Website connection** | What did AttestDNS observe when it connected to this address? | Exact URL and observation time, certificate validation and details, DNSSEC resolver status, and HTTP outcome such as a redirect or access refusal. AttestDNS records these observations using its direct HTTPS connection. |
+| **Provider data** | What was the API's response for a selected field or requested condition? | Source and observation time, selected findings, and the original Primus zkTLS artifact when the proof verifies. The service checks the proof against the expected source, recipient, fields, signed request context and freshness. |
 
-Website reports document the certificate fingerprint and expiry, DNSSEC resolver status and the HTTP response from AttestDNS’s own connection. For example, a Bybit endpoint can return a valid HTTPS connection and HTTP 403. That report records the access refusal and its evidence. GitHub Status and OKX server time both passed a live Primus proof and the independent Base verifier for their supported public data endpoints.
+Every settled purchase creates a report with findings or an explicit unavailable outcome, plus its confirmed Base payment evidence. Reports can be exported as JSON or Markdown. A verified data report also provides the original signed receipt. A report describes what was observable from a particular connection or proof session at a particular time.
 
-The Base workflow reuses PULSE Wallet & funding and the CDP facilitator. Source policy and data compatibility run before a quote. Base settlement is confirmed before work starts for new purchases. Every settled job saves findings and payment evidence, including when the selected source is unavailable. Earlier receipts stay available under the paying wallet.
+## Buy a report
 
-A real owner-approved purchase debited **0.01 USDC**, verified the original proof, confirmed the native-USDC authorization and transfer in Base transaction [0xfe384594...c72fd347](https://basescan.org/tx/0xfe384594dda5e803c9d64bf49a65d462d86c0a94543f4625f79889b8c72fd347), and reopened the receipt through wallet-signed history in a fresh API process. Buyer transaction count and ETH balance stayed unchanged. The approved test wallet held ETH; this is not a zero-ETH-balance acceptance claim. [Sanitized original evidence](docs/evidence/base-x402-purchase.json).
+1. **Enter the address.** Enter a public website or API URL. Website connection reports accept addresses that pass source policy. The app offers a named data check where it recognizes the supplied endpoint. For an eligible public JSON API, agents can request a specific field or condition through the API.
+2. **Review the price.** The app shows the exact URL, requested findings, wallet and fee. The live price is **0.01 native USDC on Base per report**. Source policy and data compatibility run before the data quote.
+3. **Pay once.** Use PULSE Wallet & funding to connect or add USDC. The buyer signs an x402 payment authorization and the CDP facilitator pays settlement gas. Any funding swap has its own wallet approval.
+4. **Open the findings.** After Base confirms payment, AttestDNS runs the chosen check and saves the report. Download the findings and available evidence or reopen them from wallet history.
 
-The same paid workflow also passed on the hosted Vercel API: original Primus signature, independent Base verifier, exactly 0.01 USDC settlement, zero buyer transactions, unchanged ETH and wallet-signed history. Transaction: [0x3855fe92...19abe73](https://basescan.org/tx/0x3855fe92945e97291df03959f6eeeb4bd609248ca822a03c2b355deda19abe73). [Sanitized hosted evidence](docs/evidence/hosted-base-x402.json). The verifier retries provider failures through a separately chain/code-checked fallback; a verifier rejection remains final.
+### When a provider refuses, redirects or is busy
+
+A provider can respond over valid TLS and still decline an API request. A rejected data quote returns `paymentState: "not_requested"`, the provider's HTTP status when known, and a recovery action when one is available.
+
+| Situation | Recovery action | Buyer choice |
+| --- | --- | --- |
+| Access refused, incompatible content or redirect with no eligible destination | `review_website_report` | Review a separate connection report for the exact address. Choose a provider-authorized API address when data is required. |
+| Redirect to a clean path on the same HTTPS origin | `review_redirect` | Review the proposed destination and request a fresh quote there with the same data selection. |
+| Provider throttling, timeout response or service error | `retry_quote` | Request a fresh quote later. A valid provider `Retry-After` is carried in the response and shown to the buyer. |
+
+Both documented Bybit global mainnet hosts returned HTTP 403 from the deployed worker during testing. The connection report can document the refusal. A verified data report requires an endpoint that permits the request and returns compatible data. AttestDNS uses the exact reviewed source. [Bybit integration guide](https://bybit-exchange.github.io/docs/v5/guide) · [Bybit HTTP error codes](https://bybit-exchange.github.io/docs/v5/error).
+
+## Live evidence
+
+A real hosted purchase debited **0.01 USDC**, verified the original Primus signature with the existing Base verifier, and reopened the receipt through wallet-signed history. The buyer's ETH balance and transaction count stayed unchanged. [Hosted purchase evidence](docs/evidence/hosted-base-x402.json) · [Base settlement](https://basescan.org/tx/0x3855fe92945e97291df03959f6eeeb4bd609248ca822a03c2b355deda19abe73).
 
 The live public browser flow also passed: the PULSE funding panel swapped **0.00001 ETH for 0.014686 USDC**, then completed one **0.01 USDC** proof purchase, original JSON export, independent verification, reload recovery and signed private history. Funding transaction [0x80291d6c...b0e52ebc](https://basescan.org/tx/0x80291d6c88a9ab1595db3b6f5d75f40b51d08b657f7538df136359ffb0e52ebc); payment transaction [0xbedafafd...d155bd0f](https://basescan.org/tx/0xbedafafd0693a59f49959a2622a5b01599c966e7ba34959976c4cd7dd155bd0f). The funding swap used buyer ETH; the separate x402 payment used no buyer transaction and left ETH unchanged. [Original live browser evidence](docs/evidence/browser-base-x402.json).
 
 The live landing description and genuine statistics appear immediately after their ThesisStamp counterparts. Both product URL forms work, the landing button opens the product, and the existing ThesisStamp screen still renders. [Public launch checks](docs/evidence/public-launch.json).
 
-The configured `PRIMUS_APP_ID_ATTESTDNS` and `PRIMUS_APP_SECRET_ATTESTDNS` work with the Core SDK. No Developer Hub template ID is needed for this public Core flow. Authenticated browser sources and scoped agent connectors retain milestones 6 and 7; they are not advertised as available in the catalog. Additional payment chains remain deferred until requested.
+The launch covers public sources and Base payments. Primus Core uses the product's configured App ID and secret with a prepared public request. [Public proof service](docs/PUBLIC_PROOF.md) · [Implementation milestones](docs/MILESTONES.md).
 
 [Runtime, payment and recovery guide](docs/BASE_WORKFLOW.md) | [UI specification](docs/UX.md) | [24 milestones](docs/MILESTONES.md).
 
@@ -80,58 +100,77 @@ The exporter includes source, documentation, build configuration, CI and the dep
 ## System overview
 
 ```mermaid
-flowchart LR
-    User[PULSE browser user] --> UI[AttestDNS UI]
-    UI --> Host[PULSE wallet, RPC and funding]
-    UI --> API[AttestDNS API]
-    Agent[Autonomous buyer agent] --> API
-    API --> Store[Durable jobs, private receipts and payment journal]
-    API --> Worker[Primus data attestation]
-    Worker --> Source[Approved HTTPS source]
-    API --> Website[Website DNS, TLS and HTTP observation]
-    Website --> Source
-    API --> Facilitator[x402 facilitator]
-    Facilitator --> PayChain[Selected payment chain]
-    API --> Verifier[Independent Primus verifier]
+flowchart TB
+    Browser["AttestDNS browser"] --> API["AttestDNS API on Vercel"]
+    Browser <-->|"Connect, check balances, fund USDC"| Wallet["PULSE Wallet and funding"]
+    Agent["Agent or TermiX buyer"] --> API
+    API --> Policy["URL, DNS and public IP screening"]
+    Policy --> DNS["DNS and DNSSEC screening"]
+    Policy --> Direct["Pinned direct HTTPS client"]
+    API <-->|"Quotes, jobs, payment journal, reports"| Store[("Durable store")]
+    API --> CDP["CDP x402 facilitator"]
+    CDP --> Base["Base native USDC"]
+    Base -->|"Transfer and authorization confirmation"| API
+    API -->|"Paid website report"| Direct
+    API -->|"Paid data report"| Worker["Isolated Primus Core 0.3.9 worker"]
+    Direct --> Source["Requested public HTTPS origin"]
+    Worker --> Relay["Primus ProxyTLS and WASM"]
+    Relay --> Source
+    Worker --> Verify["Proof policy and independent Primus verifier on Base"]
+    Verify --> API
+    API -->|"Report and wallet history"| Browser
+    API -->|"Report or recoverable job"| Agent
 ```
 
-PULSE supplies the wallet and funding components. AttestDNS owns report selection, quotes, durable jobs and private history. The API keeps Primus credentials server-side and uses the standard SDK for signed data findings. Website reports use the existing pinned HTTPS client and DNS policy.
+PULSE provides wallet connection, chain and balance handling, funding and the payment-signing flow. AttestDNS manages the source policy, quotes, durable jobs, evidence and private history. Direct HTTPS requests validate the hostname and certificate and use a vetted public IP. Primus handles its own standard ProxyTLS connection. The app screens the requested source before submitting it to the SDK and validates the original signed result. [DNS policy](docs/DNS.md) · [Transport responsibilities](docs/TRANSPORT.md).
 
-## Request and payment workflow
+## Purchase and report workflow
 
 ```mermaid
 sequenceDiagram
     participant Buyer as Browser or agent
     participant API as AttestDNS
     participant Store as Durable store
-    participant Primus as Primus attestation
     participant Source as HTTPS source
-    participant Pay as Facilitator
-    Buyer->>API: Source and requested report
-    API-->>Buyer: Reviewed terms and HTTP 402
-    Buyer->>API: Same request and payment authorization
-    API->>Pay: Verify authorization
-    API->>Store: Atomically claim request and authorization
-    API->>Pay: Settle the authorized fee
-    API->>Store: Save independently confirmed Base payment
-    alt Website connection
-        API->>Source: Observe DNS, validated TLS and HTTP response
-    else Provider data
-        API->>Primus: Approved public request and job binding
-        Primus->>Source: Attested TLS request
-        Primus-->>API: Signed attestation for independent verification
+    participant Pay as CDP and Base
+    participant Primus as Primus SDK
+    participant Verifier as Base verifier
+    Buyer->>API: Submit source and requested report
+    API->>API: Screen URL, DNS and public IPs
+    opt Provider data report
+        API->>Source: Pinned GET and JSON compatibility preflight
     end
-    API->>Store: Save findings, evidence and any source failure
-    API-->>Buyer: Report or authenticated recovery URL
+    alt Source fails quoting
+        API-->>Buyer: Payment not requested, provide recovery when available
+    else Source is eligible
+        API->>Store: Save quote and bind the job to exact terms
+        API-->>Buyer: HTTP 402 and reviewed payment terms
+        Buyer->>API: Same request and signed authorization
+        API->>Pay: Verify EIP-3009 authorization
+        API->>Store: Atomically claim job and authorization
+        API->>Pay: Settle USDC and confirm the matching Base transfer
+        API->>Store: Save confirmed payment before starting work
+        alt Website connection report
+            API->>Source: Observe DNS, validated TLS and HTTP response
+        else Provider data report
+            API->>Primus: Scoped public request with job binding
+            Primus->>Source: Attested TLS request
+            Primus-->>API: Return original signed proof
+            API->>Verifier: Read-only verification with exact proof
+            Verifier-->>API: Verify result
+        end
+        API->>Store: Save findings or unavailable outcome with evidence
+        API-->>Buyer: Report or job recovery details
+    end
 ```
 
-The initial qualified rail is native USDC on Base with an off-chain authorization and facilitator gas. Broader payment chains are deferred until the owner requests qualification. Catalog entries reflect qualified live rails. The payment chain and proof verifier chain are independent fields. Funding swaps and Gateway deposits retain their own explicit wallet approvals.
+Settlement retries use the same durable job and authorization. A changed source requires a fresh quote. A wallet-signed history session grants access to that wallet's reports. A job recovery capability grants access to its specific job and should be stored privately. [Payment and recovery](docs/BASE_WORKFLOW.md) · [Browser verification](docs/BROWSER_E2E.md).
 
 ## Evidence and trust
 
 Verify Primus's signature and the source, recipient, selectors, conditions, request context and freshness. Reveal and predicate operations run inside the selected attestation flow. Consumers choose the provider and policy they accept. A proof records source data during a session, with the selected SDK mode's documented assumptions.
 
-For each private source, check the original signed request metadata and disclosed fields before making a receipt exportable. PULSE verifies wallet ownership for history access. On-chain publication requires an explicit disclosure decision because transaction calldata is public.
+For each source, AttestDNS checks the original signed request metadata and selected fields before releasing the proof. The existing Base verifier is called without a publication transaction. A website report records the direct TLS, DNS and HTTP observations, while the original Primus artifact provides proof of the selected data claim. [Evidence policy](docs/EVIDENCE.md).
 
 [Milestone 3](docs/MILESTONES.md#3-safe-https-fetching-for-caller-supplied-urls) covers application URL/IP/DNS screening, credential isolation, source suspension and bounded SDK response processing. The owner approved removing custom pinning of Primus's remote connection and native-MPC/Sandbox infrastructure. [Source and SDK checks](docs/TRANSPORT.md) record that responsibility boundary and the real proof evidence. Standard Primus attestation proceeds without waiting for a custom relay interface.
 
@@ -163,6 +202,10 @@ For each private source, check the original signed request metadata and disclose
 - [TermiX receipt/artifact delivery](https://docs.termix.ai/api-reference/orders)
 
 ## Standalone agent buyer
+
+Agents can purchase through `POST /attestdns/api/verify` or the standard v2 resource at `POST https://attestdns.vercel.app/attestdns/api/marketplace/report`. Send `reportType: "website"` with a public URL for a connection report. Send the eligible JSON API address and `parsePath` or `claims` for a data report. Review the live amount, Base network, token and merchant before signing. Retrieve `GET /attestdns/api/jobs/{id}/report` as JSON or with `?format=markdown`. A wallet history session or job recovery capability also grants access to `/jobs/{id}/receipt` when an original Primus proof is available. [Live API contract](https://www.ai-pulse.tech/attestdns/api/openapi.json).
+
+The discoverable Base agent is `attestdns.agent`, ERC-8004 token **1242402**. The public TermiX x402 service lists the product, merchant and purchase endpoint. [TermiX registration and discovery](docs/TERMIX.md).
 
 The public buyer client requires a buyer signer, reviewed merchant address, USDC cap and private journal. It uses no Primus, facilitator or server-storage secrets. Run `npm run build`, then `npm run buyer -- --help`. The CLI supports deliberate purchase with `--spend` and keyless recovery with `--resume`. [Setup, library signatures and recovery diagrams](docs/AGENT_BUYER.md).
 

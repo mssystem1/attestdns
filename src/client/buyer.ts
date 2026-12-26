@@ -3,7 +3,7 @@ import { x402Client } from "@x402/core/client";
 import { decodePaymentRequiredHeader, encodePaymentSignatureHeader } from "@x402/core/http";
 import { ExactEvmScheme } from "@x402/evm/exact/client";
 import { z } from "zod";
-import { jobSchema, verifyRequestSchema, walletAddressSchema, type VerifyRequest } from "../shared/contracts.js";
+import { apiErrorSchema, jobSchema, verifyRequestSchema, walletAddressSchema, type VerifyRequest } from "../shared/contracts.js";
 import { canonicalSourceUrl } from "../server/sourcePolicy.js";
 import { BuyerError, buyerApiBase, buyerProtocolSchema, buyerReceiptSchema, buyerReportSchema, nativeBaseUsdc, sameAddress,
   usdcAtomic, type BuyerQuote, type BuyerReceipt, type BuyerReport, type BuyerState } from "./contracts.js";
@@ -93,7 +93,12 @@ export function createBuyerClient(options: BuyerOptions, dependencies: {
   }
   async function quote(state: BuyerState): Promise<BuyerQuote> {
     const result = await call("/verify", { method: "POST", headers: headers(state), body: JSON.stringify(state.request) });
-    if (result.response.status !== 402) throw new BuyerError("buyer_http_rejected");
+    if (result.response.status !== 402) {
+      const parsed = apiErrorSchema.safeParse(result.data);
+      const error = parsed.success && parsed.data.error.paymentState === "not_requested" ? parsed.data.error : undefined;
+      throw new BuyerError("buyer_http_rejected", error && { code: error.code, message: error.message,
+        paymentState: "not_requested", retryable: error.retryable, upstreamStatus: error.upstreamStatus, recovery: error.recovery });
+    }
     try {
       const body = quoteBodySchema.parse(result.data);
       const rawHeader = result.response.headers.get("PAYMENT-REQUIRED");

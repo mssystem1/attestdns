@@ -1,8 +1,8 @@
 import { request } from "node:https";
 import { isIP } from "node:net";
-import type { IncomingMessage } from "node:http";
+import type { IncomingHttpHeaders, IncomingMessage } from "node:http";
 import type { TLSSocket } from "node:tls";
-import { sourcePreviewSchema, websiteCheckSchema, type Claim, type SourceField, type SourcePreview, type WebsiteCheck } from "../shared/contracts.js";
+import { sourcePreviewSchema, websiteCheckSchema, type Claim, type QuoteRecovery, type SourceField, type SourcePreview, type WebsiteCheck } from "../shared/contracts.js";
 import { fieldLabel } from "../shared/report.js";
 import { HttpResponseGuard, defaultHttpResponseLimits } from "./httpResponseGuard.js";
 import { ProofExecutionError } from "./publicProofProtocol.js";
@@ -27,22 +27,50 @@ export function previewRequestOptions(source: PreparedSource, signal: AbortSigna
   };
 }
 
+function redirectDestination(sourceUrl: string, location: string | undefined) {
+  if (!location || location.length > 2048 || /[\u0000-\u0020\u007f\\#]/.test(location)) return;
+  try { return canonicalSourceUrl(new URL(location, sourceUrl).href); } catch { /* Unsupported destination. */ }
+}
+
+function retryAfterSeconds(header: string | undefined, now = Date.now()) {
+  if (!header || header.length > 100) return;
+  const delay = /^\d+$/.test(header) ? Number(header) : Math.ceil((Date.parse(header) - now) / 1000);
+  return Number.isSafeInteger(delay) && delay > 0 && delay <= 86400 ? delay : undefined;
+}
+
+export function dataQuoteRefusal(sourceUrl: string, website: Pick<WebsiteCheck, "status" | "responseType">,
+  headers: Pick<IncomingHttpHeaders, "location" | "retry-after" | "content-encoding" | "content-length">): SourcePolicyError | undefined {
+  const upstreamStatus = website.status;
+  const refuse = (code: SourcePolicyError["code"], status = 422, recovery: QuoteRecovery = { action: "review_website_report" }) =>
+    new SourcePolicyError(code, status, { upstreamStatus, recovery });
+  if (website.responseType === "redirect") {
+    const destination = redirectDestination(sourceUrl, headers.location);
+    // Keep this a fresh buyer decision. Only suggest a clean destination on the original origin.
+    const recovery = destination && destination.origin === new URL(sourceUrl).origin && destination.href !== sourceUrl &&
+      !destination.search && /^[a-z0-9._/-]{1,256}$/i.test(destination.pathname)
+      ? { action: "review_redirect" as const, targetUrl: destination.href } : undefined;
+    return refuse("source_redirect_rejected", 422, recovery);
+  }
+  if (upstreamStatus === 401 || upstreamStatus === 403) return refuse("source_access_unavailable");
+  if (upstreamStatus === 429 || upstreamStatus === 408 || upstreamStatus >= 500) {
+    return refuse(upstreamStatus === 429 ? "source_rate_limited" : "source_temporarily_unavailable",
+      upstreamStatus === 429 ? 429 : 503, { action: "retry_quote", retryAfterSeconds: retryAfterSeconds(headers["retry-after"]) });
+  }
+  if (upstreamStatus !== 200) return refuse("source_http_failed");
+  if (website.responseType !== "json") return refuse("source_response_type");
+  if (headers["content-encoding"] && headers["content-encoding"] !== "identity") return refuse("source_response_encoding");
+  if (Number(headers["content-length"]) > defaultHttpResponseLimits.maxBodyBytes) return refuse("source_response_too_large");
+}
+
 function describeConnection(source: PreparedSource, response: IncomingMessage): WebsiteCheck {
   const socket = response.socket as TLSSocket;
   if (!socket.authorized) throw new ProofExecutionError("proof_source_tls_failed");
   const status = response.statusCode ?? 0;
   const type = String(response.headers["content-type"] ?? "");
   const json = /^application\/(?:[a-z0-9.+-]+\+)?json(?:\s*;|$)/i.test(type);
-  let responseType: WebsiteCheck["responseType"] = json ? "json" : /^text\/html(?:\s*;|$)/i.test(type) ? "webpage" : "other";
-  let redirectHost: string | undefined;
-  if (status >= 300 && status < 400) {
-    responseType = "redirect";
-    const location = response.headers.location;
-    if (location) {
-      // Show only the host. The source check never visits the redirect destination.
-      try { redirectHost = canonicalSourceUrl(new URL(location, source.url).href).hostname; } catch { /* Unsupported destination. */ }
-    }
-  }
+  const redirected = status >= 300 && status < 400;
+  const responseType: WebsiteCheck["responseType"] = redirected ? "redirect" : json ? "json" : /^text\/html(?:\s*;|$)/i.test(type) ? "webpage" : "other";
+  const redirectHost = redirected ? redirectDestination(source.url, response.headers.location)?.hostname : undefined;
   const certificate = socket.getPeerCertificate();
   const expiry = Date.parse(certificate.valid_to ?? "");
   return websiteCheckSchema.parse({ url: source.url, hostname: source.hostname, checkedAt: new Date().toISOString(),
@@ -75,17 +103,13 @@ function readResponse(source: PreparedSource, signal: AbortSignal, headersOnly: 
         call.destroy();
         return;
       }
-      const decline = (code: SourcePolicyError["code"]) => {
-        resolve({ website, refusal: new SourcePolicyError(code, 422) });
+      const refusal = dataQuoteRefusal(source.url, website, response.headers);
+      if (refusal) {
+        resolve({ website, refusal });
         response.destroy();
         call.destroy();
-      };
-      if (website.responseType === "redirect") return decline("source_redirect_rejected");
-      if (website.status === 401 || website.status === 403) return decline("source_access_unavailable");
-      if (website.status !== 200) return decline("source_http_failed");
-      if (website.responseType !== "json") return decline("source_response_type");
-      if (response.headers["content-encoding"] && response.headers["content-encoding"] !== "identity") return decline("source_response_encoding");
-      if (Number(response.headers["content-length"]) > defaultHttpResponseLimits.maxBodyBytes) return decline("source_response_too_large");
+        return;
+      }
       const chunks: Buffer[] = [];
       let size = 0;
       response.on("data", (chunk: Buffer) => {

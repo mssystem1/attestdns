@@ -106,10 +106,13 @@ export function createApp(options: {
         paymentState: "not_requested" } }); return;
     }
     if (error instanceof SourcePolicyError) {
-      if (error.status === 429) response.setHeader("Retry-After", "5");
+      const recovery = error.details?.recovery;
+      if (recovery?.action === "retry_quote" && recovery.retryAfterSeconds) response.setHeader("Retry-After", String(recovery.retryAfterSeconds));
+      else if (error.status === 429 && !recovery) response.setHeader("Retry-After", "5");
       response.status(error.status).json({ error: {
         code: error.code, message: error.message, requestId: response.locals.requestId,
         retryable: error.retryable, paymentState: "not_requested",
+        ...error.details,
       } });
       return;
     }

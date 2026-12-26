@@ -4,6 +4,18 @@ The buyer client uses the public AttestDNS API, a pinned merchant address, a USD
 
 The buyer supports website connection reports and public HTTPS JSON data reports on Base. A website request uses `{"reportType":"website","targetUrl":"https://www.bybit.com/en/"}`. A data request uses `parsePath` or scoped `claims`. AttestDNS confirms settlement before execution and returns a report for both successful and unavailable checks.
 
+## Recover from an unavailable data source
+
+The data quote checks source compatibility before creating payment terms. Quote failures carry `paymentState: "not_requested"` and may include the source’s `upstreamStatus` and a structured `recovery` action. The standalone buyer exposes that information under `quoteFailure`.
+
+| Action | Buyer decision |
+| --- | --- |
+| `review_website_report` | If connection evidence would answer the question, review a separate `reportType: "website"` quote for the same address. The report records HTTPS, DNS and HTTP observations. |
+| `review_redirect` | Review the suggested HTTPS address on the same origin. Request a fresh quote for that address and the intended claim. |
+| `retry_quote` | Review the original request again after the provider’s cooldown. Follow `Retry-After` when supplied. |
+
+Use a separate journal when changing the URL or report type. For a data claim that requires access an upstream provider restricts, use an endpoint the provider has authorized and qualify it with both preflight and Primus. The original job and proof remain bound to their requested source.
+
 ## CLI
 
 Install with Node.js 22 and build:

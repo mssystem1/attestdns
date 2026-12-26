@@ -3,7 +3,7 @@ import { isIP } from "node:net";
 import { domainToASCII } from "node:url";
 import ipaddr from "ipaddr.js";
 import type { z } from "zod";
-import { requestedClaims, type Claim, type VerifyRequest } from "../shared/contracts.js";
+import { requestedClaims, type Claim, type QuoteRecovery, type VerifyRequest } from "../shared/contracts.js";
 import { createSourceDnsResolver, SourceDnsError } from "./dohResolver.js";
 
 export const sourcePolicyVersion = "attestdns-https-v3";
@@ -23,12 +23,14 @@ const messages = {
   source_cancelled: "Source validation was cancelled.",
   source_busy: "Source validation is busy. Try again shortly.",
   source_response_invalid: "The source returned an incomplete or unsupported HTTP response.",
-  source_redirect_rejected: "This source redirected the request. Use an approved source destination.",
-  source_http_failed: "The source did not return a successful data response.",
+  source_redirect_rejected: "The source returned a redirect. Review the provider’s final API address for a data report.",
+  source_http_failed: "The source returned an unsupported HTTP status for a data report.",
+  source_rate_limited: "The provider temporarily limited requests to this source.",
+  source_temporarily_unavailable: "The provider returned a temporary error. Review the quote again when the source recovers.",
   source_response_too_large: "The source response exceeds the configured size limit.",
   source_response_encoding: "The source must return an uncompressed response.",
-  source_response_type: "This address did not return JSON data. Enter the provider's public data API address or try the example.",
-  source_access_unavailable: "The source denied access. Use a public data API address for this report.",
+  source_response_type: "A data report requires an address that returns public JSON data.",
+  source_access_unavailable: "The provider denied AttestDNS access to this address. A data report requires an endpoint that permits the request.",
   source_connection_failed: "AttestDNS could not connect to the source. Check the address or try again.",
   source_no_fields: "The source has no supported data fields to select.",
   source_json_invalid: "The source response is not unambiguous UTF-8 JSON.",
@@ -41,10 +43,12 @@ export function isSourcePolicyErrorCode(value: unknown): value is keyof typeof m
 
 export class SourcePolicyError extends Error {
   readonly retryable: boolean;
-  constructor(readonly code: keyof typeof messages, readonly status = 422) {
+  constructor(readonly code: keyof typeof messages, readonly status = 422,
+    readonly details?: { upstreamStatus: number; recovery: QuoteRecovery }) {
     super(messages[code]);
     this.name = "SourcePolicyError";
-    this.retryable = ["source_dns_failed", "source_connection_failed", "source_timeout", "source_busy"].includes(code);
+    this.retryable = details?.recovery.action === "retry_quote" ||
+      ["source_dns_failed", "source_connection_failed", "source_timeout", "source_busy"].includes(code);
   }
 }
 

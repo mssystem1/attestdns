@@ -151,10 +151,19 @@ export const jobSchema = z.object({
   receiptUrl: z.string().optional(),
 }).strict();
 
+export const quoteRecoverySchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("review_website_report") }).strict(),
+  z.object({ action: z.literal("review_redirect"), targetUrl: z.string().url().max(2048) }).strict(),
+  z.object({ action: z.literal("retry_quote"), retryAfterSeconds: z.number().int().positive().max(86400).optional() }).strict(),
+]);
+export type QuoteRecovery = z.infer<typeof quoteRecoverySchema>;
+
 export const apiErrorSchema = z.object({
   error: z.object({
     code: z.string(), message: z.string(), requestId: z.string(), retryable: z.boolean(),
     paymentState: z.enum(["not_requested", "authorized", "settled", "unknown"]),
+    upstreamStatus: z.number().int().min(100).max(599).optional(),
+    recovery: quoteRecoverySchema.optional(),
     fields: z.array(z.object({ path: z.string(), message: z.string() }).strict()).optional(),
   }).strict(),
 }).strict();

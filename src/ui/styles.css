@@ -125,6 +125,8 @@
 .attest-source-reports legend { overflow-wrap:anywhere; }
 .attest-price-button { margin-top:13px; min-height:44px; }
 .attest-form-error { padding:12px; border-radius:8px; border:1px solid #fc9c6544; background:#7c30151c; color:#ffcb9d; line-height:1.55; font-size:13px; }
+.attest-form-error p { margin:0; overflow-wrap:anywhere; }
+.attest-form-error p + p,.attest-form-error button,.attest-form-error button + p { margin-top:8px; }
 .attest-preview-sheet { padding:19px; border-radius:12px; border:1px solid #00e5ac33; background:linear-gradient(140deg,#00e5ac0e,#00e5ac03); }
 .attest-preview-title { font-size:16px; font-weight:650; }
 .attest-preview-sheet p,.attest-preview-sheet ul { line-height:1.6; font-size:13px; color:#b1c4d6; overflow-wrap:anywhere; }

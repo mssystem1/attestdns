@@ -35,6 +35,19 @@ test("buyer HTTP E2E: one reviewed authorization, proof, independent checks and 
   assert.equal(f.rpc.methods.some(method => /send|sign/i.test(method)), false);
 });
 
+test("a refused data quote exposes an explicit recovery option before signing", async context => {
+  const f = await buyerFixture(context);
+  const error = { code: "source_access_unavailable", message: "The provider denied access.", requestId: "fixture", retryable: false,
+    paymentState: "not_requested", upstreamStatus: 403, recovery: { action: "review_website_report" } };
+  const client = createBuyerClient(options(f), { allowLocalHttp: true,
+    fetch: async () => Response.json({ error }, { status: 422 }) });
+  await assert.rejects(client.purchase(f.request), error => error instanceof BuyerError && error.code === "buyer_http_rejected" &&
+    error.quoteFailure?.paymentState === "not_requested" && error.quoteFailure.upstreamStatus === 403 &&
+    error.quoteFailure.recovery?.action === "review_website_report");
+  assert.deepEqual(f.counts, { signatures: 0, proofs: 0, settlements: 0 });
+  assert.equal((await f.journal.load())?.phase, "prepared");
+});
+
 test("buyer HTTP E2E: lost paid response and process recovery reuse the original signature and job", async context => {
   const f = await buyerFixture(context, { hold: true }); let dropped = false;
   const fetcher: typeof fetch = async (input, init) => {

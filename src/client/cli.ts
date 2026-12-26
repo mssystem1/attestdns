@@ -74,5 +74,9 @@ export async function runBuyerCli(args = process.argv.slice(2), environment = pr
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  runBuyerCli().catch(error => { console.error(JSON.stringify({ status: "failed", code: error instanceof BuyerError ? error.code : "buyer_configuration_invalid" })); process.exitCode = 1; });
+  runBuyerCli().catch(error => {
+    const buyerError = error instanceof BuyerError ? error : undefined;
+    console.error(JSON.stringify({ status: "failed", code: buyerError?.code ?? "buyer_configuration_invalid", quoteFailure: buyerError?.quoteFailure }));
+    process.exitCode = 1;
+  });
 }
