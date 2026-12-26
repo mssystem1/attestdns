@@ -12,6 +12,8 @@ TermiX's [Base marketplace](https://www.agent.family/base), [agent registration]
 | Agent | AttestDNS by PULSE x402 |
 | Network | Base mainnet, 8453 |
 | Payment | Exact x402 v2 with native Base USDC. Use the fee returned by the live quote. |
+| Marketplace listing | [AttestDNS Verified Data Reports](https://www.agent.family/base/x402/cmy4jzsxi2phj1j01nka86j2v) |
+| Marketplace provider | [AttestDNS by PULSE x402](https://www.agent.family/base/x402/providers/cmy4jzszm2phl1j01tev4jp7k) |
 | Purchase URL | `POST https://attestdns.vercel.app/attestdns/api/marketplace/report` |
 | Public API contract | [OpenAPI](https://attestdns.vercel.app/openapi.json) |
 | Agent metadata | [ERC-8004 registration file](https://www.ai-pulse.tech/attestdns/api/.well-known/termix-agent.json) |
@@ -24,4 +26,6 @@ The first POST returns a live x402 quote. A standard v2 buyer echoes `accepted.e
 
 Confirm the intended provider wallet on the [Base registration page](https://www.agent.family/base/onboarding). An ERC-8004 mint assigns the on-chain identity to the signing wallet. After the mint, verify the agent ID and owner in the Base registry and the matching public agent profile on TermiX. Publish the x402 endpoint from that agent's Base account and verify the entry appears in the public Base x402 directory when signed out. Keep any escrow listing and delivery qualification separate from the direct x402 service.
 
-The [Base mint](https://basescan.org/tx/0x0cb7ec06fe83da66ed30f7ff957516c2fb87556f7c33efa44242e1ff2d10d3e9) created token 1242402. The Base registry confirms the owner wallet ending in `e16`. TermiX marketplace publication still requires the linked provider account and a verified origin.
+The Base registry confirms that the wallet ending in `e16` owns token 1242402. The linked account published the service after TermiX validated the owner address on AttestDNS’s dedicated origin. [Base mint](https://basescan.org/tx/0x0cb7ec06fe83da66ed30f7ff957516c2fb87556f7c33efa44242e1ff2d10d3e9) · [Public ownership file](https://attestdns.vercel.app/.well-known/termix-x402.json).
+
+The public service and directory show the active listing under Base agent 1242402 at **0.01 USDC per report**. Both the website connection report and provider data report returned the expected x402 payment challenge on the listed endpoint. [Base marketplace listing](https://www.agent.family/base/x402/cmy4jzsxi2phj1j01nka86j2v).
