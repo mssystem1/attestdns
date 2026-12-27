@@ -1,27 +1,27 @@
 # Base purchase and recovery
 
-The initial product runs at `https://ai-pulse.tech/attestdns/`. Vercel hosts the product UI and API. It uses the existing PULSE wallet connection, network and funding components, existing CDP facilitator authentication, native Base USDC, the standard Primus Core SDK 0.3.9 WASM/ProxyTLS path and Primus's existing Base verifier. No new attestation contract is required for this flow.
+AttestDNS runs at `https://ai-pulse.tech/attestdns/`. Vercel hosts the browser and API for one domain security report. The browser reuses the PULSE wallet, Base network switch and funding panel. Each new purchase uses the standard Primus Core SDK 0.3.9 WASM/ProxyTLS path, the published Primus verifier on Base and native USDC settlement through CDP.
 
 ## System overview
 
 ```mermaid
 flowchart LR
-    User[Browser or AI agent] --> UI[AttestDNS report and fee review]
-    UI --> API[AttestDNS API on Vercel]
-    UI --> Wallet[PULSE wallet and funding drawer]
-    Wallet --> Funding[Existing PULSE funding API]
-    API --> Policy[HTTPS, public IP and filtering DNS checks]
-    API <--> KV[Existing KV service: attestdns:v1 namespace]
-    API --> CDP[Existing CDP x402 facilitator]
-    API --> Worker[Bounded Primus Core SDK child]
-    Worker --> Primus[Primus attestation service]
-    API --> Verify[Existing Base verifier: eth_call]
-    CDP --> USDC[Base native USDC settlement]
-    API --> Website[Direct TLS, DNSSEC and HTTP observation]
-    API --> Receipt[Report, evidence and private wallet history]
+    Browser["Browser and PULSE funding"] --> API["AttestDNS API on Vercel"]
+    Agent["Agent buyer or TermiX x402"] --> API
+    API <-->|"Quote, job and receipt"| KV[("Private job journal")]
+    API --> Policy["Public HTTPS and DNS preflight"]
+    API -->|"Authorized job"| Worker["Primus Core WASM worker · ProxyTLS"]
+    Worker --> DNS["Cloudflare filtering DNS · A and AAAA"]
+    Worker -->|"Optional selected fields"| Site["Reviewed HTTPS source"]
+    API --> Direct["Pinned HTTPS connection · certificate and response"]
+    Direct --> Site
+    Worker --> Verify["Original proof checks and existing Base verifier"]
+    Verify -->|"All required proofs pass"| CDP["CDP · native Base USDC settlement"]
+    CDP -->|"Confirmed transfer"| Receipt["One report · findings, proof and payment"]
+    Direct --> Receipt
 ```
 
-The source gate runs before quoting and again after SDK initialization. The worker supplies the actual response stream to the HTTP/JSON guard. Parent policy and signature checks run before the existing verifier call. DNS screening is an application observation; it does not control Primus's remote connection. The owner removed custom relay pinning, native MPC and custom egress infrastructure from the product.
+The source gate runs before quoting and checks the destination again before a direct observation. That connection uses a screened address. Primus uses its standard ProxyTLS transport and supplies the response stream to the HTTP/JSON guard. The parent checks the job binding, original signature and requested data before calling the verifier. [Source policy](DNS.md) · [Transport and proof checks](TRANSPORT.md).
 
 ## Configuration
 
@@ -63,24 +63,34 @@ sequenceDiagram
     API->>DB: Atomically claim authorization identity and job
     API-->>Buyer: 202 job and recovery reference
     API->>DB: Acquire execution lease
-    API->>CDP: Settle the same authorization
-    CDP->>Base: Native-USDC transfer; facilitator funds gas
-    API->>Base: Match authorization and transfer receipt logs
-    API->>DB: Save confirmed settlement before execution
-    alt Website connection report
-        API->>API: Revalidate destination and record DNS, TLS and HTTP evidence
-    else Data report
-        API->>Primus: Source, selectors, conditions and job context
-        Primus-->>API: Original proof and guarded HTTP stream
-        API->>API: Check exact disclosure and original signature
-        API->>Base: Verify original proof with eth_call
+    loop A and AAAA
+        API->>Primus: Prove the exact Cloudflare DNS question and reply
+        Primus-->>API: Original attestation
+        API->>Base: Check signature with the Primus verifier via eth_call
     end
-    API->>DB: Commit findings or unavailable outcome once
-    Buyer->>API: Poll / download with recovery capability
-    API-->>Buyer: Report and confirmed payment evidence
+    opt Both DNS proofs pass
+        API->>API: Record direct HTTPS and HTTP observations when permitted
+        opt Buyer requested public API data
+            API->>Primus: Attest the selected fields with the same job context
+            Primus-->>API: Original data attestation
+            API->>Base: Check the additional proof
+        end
+    end
+    alt All required proofs pass
+        API->>DB: Save findings and proof bundle
+        API->>CDP: Settle the same authorization
+        CDP->>Base: Native USDC transfer with facilitator-funded gas
+        API->>Base: Match authorization and transfer receipt logs
+        API->>DB: Record confirmation and make the report available
+        Buyer->>API: Recover or download the report
+        API-->>Buyer: Report, original proofs and Base payment
+    else Required proof failed
+        API->>DB: Record the failed job before settlement
+        API-->>Buyer: Explain the failure without settling
+    end
 ```
 
-The buyer submits no transaction for this payment. An optional funding swap is a separate wallet transaction and needs gas. Core SDK proof generation uses the configured Primus project; this implemented flow creates no separate Primus Network task transaction. The existing verifier check is a read call. Optional consumer-specific publication is covered by milestone 18 and requires its own reviewed policy.
+The buyer signs an EIP-3009 payment authorization, and CDP submits the native-USDC settlement transaction. A PULSE funding swap, when needed, is a wallet transaction with gas. The configured Primus project generates the proofs. The existing Base verifier is called through a read-only RPC and the report records its verification blocks.
 
 ## API usage
 
@@ -109,7 +119,7 @@ Inspect the 402 `PAYMENT-REQUIRED` terms before signing: x402 v2, `exact`, `eip1
 | `POST /jobs/:id/resume` | Continue the same claimed job; no new authorization |
 | `DELETE /jobs/:id` | Cancel before settlement begins |
 | `GET /jobs/:id/report` | Completed report, evidence and payment reference as JSON or Markdown |
-| `GET /jobs/:id/receipt`, `GET /receipts/:id` | Original proof and payment when a Primus attestation is available |
+| `GET /jobs/:id/receipt`, `GET /receipts/:id` | Original DNS proof bundle, any requested API proof and confirmed payment for completed new purchases |
 | `POST /auth/challenge` | Single-use domain-bound wallet history message |
 | `POST /auth/session` | Verify wallet signature and issue expiring bearer session |
 | `GET /history?cursor=...` | Private, verified-payer-owned cursor page |
@@ -122,22 +132,21 @@ Read jobs with their recovery header or an authorized wallet session. Private hi
 ```mermaid
 stateDiagram-v2
     [*] --> payment_authorized
-    payment_authorized --> settling
+    payment_authorized --> proving
     payment_authorized --> failed: authorization expired
     payment_authorized --> cancelled
-    settling --> reconciling: missing or uncertain response
-    reconciling --> settling: same original authorization only
-    settling --> checking: settled website report
-    settling --> proving: settled data report
-    reconciling --> checking: recovered website payment
-    reconciling --> proving: recovered data payment
     proving --> verifying
-    proving --> completed: unavailable report saved
-    verifying --> completed: proof or verification failure saved
-    checking --> completed: connection outcome saved
+    verifying --> proving: more required evidence
+    proving --> failed: required proof unavailable
+    verifying --> failed: proof verification failed
+    verifying --> settling: save verified evidence
+    settling --> reconciling: settlement response is uncertain
+    reconciling --> settling: same original authorization only
+    settling --> completed: confirmed payment saved
+    reconciling --> completed: existing payment recovered
 ```
 
-The journal atomically claims a token authorization by network, asset, payer and nonce. Revision checks and leases prevent duplicate work. The checkpoint is persisted before contacting settlement. Recovery checks native-USDC `AuthorizationUsed` and matching `Transfer` logs from that Base block and verifies the transaction receipt. A confirmed payment persists before source execution and survives a worker restart. Recovery resumes the same job and authorization. Quotes issued before this rollout retain the previous settlement order.
+The journal atomically claims a token authorization by network, asset, payer and nonce. Revision checks and leases prevent duplicate work. The proofs and settlement checkpoint persist before contacting CDP. Recovery checks native-USDC `AuthorizationUsed` and matching `Transfer` logs from that Base block and verifies the transaction receipt. A confirmed payment and the original report survive a worker restart. Earlier jobs retain the settlement order of their original quotes.
 
 Wallet challenges expire after five minutes and are consumed atomically, including rejected signatures. History sessions expire after fifteen minutes. Challenge text states the origin and limited purpose. Bearer tokens are hashed in storage. The UI clears wallet-specific history, receipt and quote state on account change. Device recovery stores only wallet-scoped job capabilities in session storage, not credentials or source response bodies. Jobs retain their private artifacts for one year; quotes and sessions have short independent TTLs. Aggregate counts retain only completion identifiers and distinct host/payer sets.
 

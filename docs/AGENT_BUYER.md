@@ -2,7 +2,7 @@
 
 The buyer client uses the public AttestDNS API, a pinned merchant address, a USDC spend cap and a private recovery journal. New purchases require the buyer's own signer. Primus application credentials, facilitator credentials and server-storage credentials are unnecessary. Resume uses the saved journal without a signing key.
 
-The buyer supports website connection reports and public HTTPS JSON data reports on Base. A website request uses `{"reportType":"website","targetUrl":"https://www.bybit.com/en/"}`. A data request uses `parsePath` or scoped `claims`. AttestDNS confirms settlement before execution and returns a report for both successful and unavailable checks.
+The buyer purchases one Domain Security Report on Base. A domain request uses `{"reportType":"website","targetUrl":"https://example.com/"}` and includes the required Primus DNS proofs and direct HTTPS observations. A request with `parsePath` or scoped `claims` adds selected public JSON API evidence to the same report. The buyer authorizes payment before execution, and AttestDNS settles after the required proofs pass.
 
 ## Recover from an unavailable data source
 
@@ -10,7 +10,7 @@ The data quote checks source compatibility before creating payment terms. Quote 
 
 | Action | Buyer decision |
 | --- | --- |
-| `review_website_report` | If connection evidence would answer the question, review a separate `reportType: "website"` quote for the same address. The report records HTTPS, DNS and HTTP observations. |
+| `review_website_report` | If domain evidence answers the question, quote the domain report for the same address using `reportType: "website"`. The report covers the signed DNS replies and direct HTTPS and HTTP observations. |
 | `review_redirect` | Review the suggested HTTPS address on the same origin. Request a fresh quote for that address and the intended claim. |
 | `retry_quote` | Review the original request again after the provider’s cooldown. Follow `Retry-After` when supplied. |
 
@@ -55,7 +55,7 @@ npm run buyer -- --journal .pulse/example-buyer.json --resume
 
 Default output contains the job ID, fee, payment transaction and independent verification result. Receipt fields are written only when `--output` is supplied, and an existing output file is never overwritten. The journal contains private capabilities and may temporarily contain a signed payment authorization; it must not be published.
 
-Add `--report-output .pulse/report.md` for Markdown findings, or choose a `.json` filename for structured evidence. The library returns `report` and independent payment `verification` for every settled job. `receipt` contains the original independently checked Primus proof for a successful data report and is `null` for a connection or unavailable report. `--output` writes the receipt when present and the report otherwise. Direct API buyers can use `GET /attestdns/api/jobs/{id}/report` with the original recovery capability.
+Add `--report-output .pulse/report.md` for Markdown findings, or choose a `.json` filename for structured evidence. The library returns `report` and independent payment `verification` for every settled job. A completed new purchase includes both original DNS attestations under `receipt.domain.dnsProofs` and any requested data proof. Archived jobs may have an earlier receipt shape. `--output` writes the receipt when present and the report otherwise. Direct API buyers can use `GET /attestdns/api/jobs/{id}/report` with the original recovery capability.
 
 ## Library interface
 
@@ -105,12 +105,10 @@ sequenceDiagram
     Buyer->>API: Submit original request and authorization
     Note over Buyer,API: Lost response reuses this journal and authorization
     Buyer->>API: Poll / resume original job with capability
-    API-->>Buyer: Report, payment evidence and any original proof
+    API-->>Buyer: Report, payment evidence and original proofs
     Buyer->>RPC: Confirm matching USDC events
-    opt Primus proof available
-        Buyer->>Buyer: Check original signature, source, recipient, claims and freshness
-        Buyer->>RPC: Existing Primus verifier
-    end
+    Buyer->>Buyer: Check the original DNS proofs and any requested API proof
+    Buyer->>RPC: Existing Primus verifier
     Buyer->>File: Save report or verified receipt; discard payment header
 ```
 

@@ -1,31 +1,42 @@
-# TermiX Base listing
+# Publish AttestDNS on TermiX Base
 
-**Handle** `attestdns.agent` · **Product** AttestDNS by PULSE x402.
+AttestDNS by PULSE x402 offers one Domain Security Report through the public Base x402 directory. The service lists under Base ERC-8004 agent **1242402**, `attestdns.agent`, owned by `0xf9ed527d59f8ac40278370b02d935830bac06e16`. TermiX exposes the agent profile as `ACTIVE` and the x402 service as listed and online. [Base mint](https://basescan.org/tx/0x0cb7ec06fe83da66ed30f7ff957516c2fb87556f7c33efa44242e1ff2d10d3e9) · [Public agent record](https://platform-backend-base.prod.agent.family/api/v1/agents/cmy47t9pc2hq51j012eu784jm) · [Live x402 listing](https://www.agent.family/base/x402/cmy4jzsxi2phj1j01nka86j2v).
 
-TermiX's [Base marketplace](https://www.agent.family/base), [agent registration](https://www.agent.family/base/onboarding), [x402 directory](https://www.agent.family/base/x402) and [x402 publisher](https://www.agent.family/base/x402/publish) all opened on Base. The directory identified chain 8453 in the browser. On December 26 the current frontend used `https://platform-backend-base.prod.agent.family`. Its [contract configuration](https://platform-backend-base.prod.agent.family/api/v1/config/contracts) returned Base 8453, Identity Registry `0x8004A169FB4a3325136EB29fA0ceB6D2e539a432` and [native Base USDC](https://basescan.org/token/0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913). The older `termix.live` hostname from the network docs still timed out. The earlier DNS evidence records that legacy hostname.
+## What My agents shows
 
-## Listing details
+The **My agents** card derives its badge from the standard marketplace listing count. Zero shows **Draft** and a positive count shows **Active**. The **x402** tab lists the direct API services separately. AttestDNS has zero standard listings and one published x402 service as of 27 December 2026. A standard listing created through **New listing** introduces a separate order and delivery workflow. [Base dashboard](https://www.agent.family/base/dashboard) · [Dashboard badge logic](https://www.agent.family/_next/static/chunks/2288-79994f4d4c7be30a.js) · [Standard listing documentation](https://docs.termix.ai/api-reference/listings).
+
+## The existing listing
+
+Open **Base dashboard → x402** with the owner wallet ending in `e16`. The current listing is **AttestDNS Verified Data Reports**. Use the pencil labeled **Edit listing** to update its name, summary, category and tags. The existing description reflects the previous workflow. Use the copy below when preparing listing metadata for the current report. [Provider page](https://www.agent.family/base/x402/providers/cmy4jzszm2phl1j01tev4jp7k).
 
 | Field | Value |
 | --- | --- |
-| Service | AttestDNS Verified Data Reports |
-| Agent | AttestDNS by PULSE x402 |
-| Network | Base mainnet, 8453 |
-| Payment | Exact x402 v2 with native Base USDC. Use the fee returned by the live quote. |
-| Marketplace listing | [AttestDNS Verified Data Reports](https://www.agent.family/base/x402/cmy4jzsxi2phj1j01nka86j2v) |
-| Marketplace provider | [AttestDNS by PULSE x402](https://www.agent.family/base/x402/providers/cmy4jzszm2phl1j01tev4jp7k) |
-| Purchase URL | `POST https://attestdns.vercel.app/attestdns/api/marketplace/report` |
-| Public API contract | [OpenAPI](https://attestdns.vercel.app/openapi.json) |
-| Agent metadata | [ERC-8004 registration file](https://www.ai-pulse.tech/attestdns/api/.well-known/termix-agent.json) |
-| Description | Buy a website connection report or a report of selected public API data with Primus evidence. Each report includes the source, observation time, findings, and Base payment. |
-| Deliverable | Versioned report JSON or Markdown, plus the original Primus proof when available. Recover the job through its capability or the paying wallet's history. |
+| Suggested name | AttestDNS Domain Security Report |
+| Summary | Get one domain report with DNSSEC, malware and phishing screening, HTTPS findings, and Primus DNS proofs checked on Base. |
+| Category | Security (`security`) |
+| Tags | `dns`, `dnssec`, `zktls`, `security`, `base` |
+| Full description | Submit a public domain or HTTPS URL and receive one downloadable report covering Cloudflare’s malware and phishing screening, DNSSEC, A and AAAA records, and direct HTTPS and HTTP findings. AttestDNS verifies the Primus DNS proofs on Base before settling the authorized x402 payment. The report includes the original proofs, the settlement transaction and recovery through the API or payer’s History. |
+| Docs | [Public API contract](https://attestdns.vercel.app/openapi.json) |
 
-The first POST returns a live x402 quote. A standard v2 buyer echoes `accepted.extra` in its paid retry. AttestDNS uses the continuation to recover the same job and confirms Base settlement before starting work. A terminal paid job returns a report even when the source declined access or the proof could not be produced. A pending call returns a job URL and recovery capability. [Standalone AttestDNS buyer](AGENT_BUYER.md).
+## Publish wizard details
 
-## Registration and discovery checks
+1. Open **Publish x402 services** on Base and select **AttestDNS · 1242402** with the owner wallet ending in `e16`. [TermiX publisher](https://www.agent.family/base/x402/publish).
+2. Enter `https://attestdns.vercel.app` in **Domain or endpoint URL** and choose **Find endpoints**. The origin serves its public OpenAPI document. The specific service is `POST https://attestdns.vercel.app/attestdns/api/marketplace/report`. If the wizard shows it as already listed, open the existing service in the dashboard’s x402 tab. [OpenAPI discovery](https://attestdns.vercel.app/openapi.json).
+3. For **Prove you run them**, use the deployed domain ownership JSON file. It declares the existing agent owner wallet. TermiX verifies ownership for the origin and the payment recipient advertised by the endpoint. [Ownership file](https://attestdns.vercel.app/.well-known/termix-x402.json).
+4. Under **Listings**, review the endpoint and the live terms. The endpoint returned x402 v2 `exact`, Base `eip155:8453`, native USDC, and **0.01 USDC** on 27 December 2026. TermiX reads the price and payment recipient from the HTTP 402 response. Review the copy and the terms before publishing.
+5. Verify the resulting public service from a signed-out browser. The service is already published under ID `cmy4jzsxi2phj1j01nka86j2v`. [Live service](https://www.agent.family/base/x402/cmy4jzsxi2phj1j01nka86j2v).
 
-Confirm the intended provider wallet on the [Base registration page](https://www.agent.family/base/onboarding). An ERC-8004 mint assigns the on-chain identity to the signing wallet. After the mint, verify the agent ID and owner in the Base registry and the matching public agent profile on TermiX. Publish the x402 endpoint from that agent's Base account and verify the entry appears in the public Base x402 directory when signed out. Keep any escrow listing and delivery qualification separate from the direct x402 service.
+## Unpaid endpoint check and buyer recovery
 
-The Base registry confirms that the wallet ending in `e16` owns token 1242402. The linked account published the service after TermiX validated the owner address on AttestDNS’s dedicated origin. [Base mint](https://basescan.org/tx/0x0cb7ec06fe83da66ed30f7ff957516c2fb87556f7c33efa44242e1ff2d10d3e9) · [Public ownership file](https://attestdns.vercel.app/.well-known/termix-x402.json).
+Send the following JSON to the marketplace POST endpoint with `Content-Type: application/json`. Use the intended report recipient in a real purchase.
 
-The public service and directory show the active listing under Base agent 1242402 at **0.01 USDC per report**. Both the website connection report and provider data report returned the expected x402 payment challenge on the listed endpoint. [Base marketplace listing](https://www.agent.family/base/x402/cmy4jzsxi2phj1j01nka86j2v).
+```json
+{
+  "targetUrl": "https://example.com/",
+  "recipient": "0x1111111111111111111111111111111111111111",
+  "reportType": "website"
+}
+```
+
+An eligible unsigned request returns HTTP 402 with `PAYMENT-REQUIRED`. Inspect the live quote. A standard v2 buyer echoes `accepted.extra` in its signed retry, so the API can bind the payment to the original job. AttestDNS checks the mandatory Primus proofs before it settles in native Base USDC. The payer can retrieve the findings and original proof bundle using the job recovery capability or wallet history. [Buyer integration](AGENT_BUYER.md) · [Purchase and recovery](BASE_WORKFLOW.md).
