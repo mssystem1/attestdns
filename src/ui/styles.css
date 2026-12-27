@@ -147,8 +147,25 @@
 .attest-proof-status p,.attest-proof-status a { font-size:13px; line-height:1.55; }
 .attest-proof-status p { margin:6px 0 0; color:#b9cadd; }
 .attest-proof-status a { display:inline-block; margin-top:7px; }
-.attest-findings { display:grid; gap:10px; margin-top:12px; }
+.attest-finding-overview,.attest-findings { padding:0; list-style:none; }
+.attest-finding-overview { display:flex; flex-wrap:wrap; gap:8px; margin:0 0 20px; }
+.attest-finding-status { display:inline-flex; align-items:center; gap:5px; padding:4px 9px; border-radius:6px;
+  border:1px solid #53657b; background:#1b2836; color:#c9d7e6; font-size:11px; font-weight:650; line-height:1.35; white-space:nowrap; }
+.attest-finding-status[data-status="ok"] { border-color:#286c5f; background:#10352e; color:#9af2d4; }
+.attest-finding-status[data-status="attention"] { border-color:#80602e; background:#382b19; color:#ffdc9f; }
+.attest-finding-status[data-status="issue"] { border-color:#8b4a55; background:#412329; color:#ffb8c1; }
+.attest-finding-status[data-status="no_record"] { border-color:#48668a; background:#20304b; color:#bddbff; }
+.attest-finding-guide { margin-top:9px; color:#abc1d5; font-size:13px; line-height:1.55; }
+.attest-finding-guide summary { color:#c1dce9; cursor:pointer; width:fit-content; }
+.attest-finding-guide p { margin:10px 0; }
+.attest-finding-guide dl { display:grid; grid-template-columns:max-content minmax(0,1fr); gap:7px 12px; margin:0 0 14px; }
+.attest-finding-guide dt { color:#dbe8f3; font-weight:650; }
+.attest-finding-guide dd { margin:0; }
+.attest-findings { display:grid; gap:10px; margin:12px 0 0; }
 .attest-finding { border:1px solid #ffffff15; border-radius:12px; padding:15px; background:#00000018; min-width:0; }
+.attest-finding[data-status="issue"] { border-color:#8b4a55; }
+.attest-finding[data-status="attention"] { border-color:#6c5329; }
+.attest-finding-head { display:grid; grid-template-columns:minmax(0,1fr) max-content; gap:10px; align-items:start; }
 .attest-finding strong,.attest-finding p { overflow-wrap:anywhere; }
 .attest-finding p { margin:9px 0 0; font-size:14px; line-height:1.45; color:#cedeeb; }
 .attest-finding .attest-finding-value { white-space:pre-wrap; }
@@ -156,4 +173,5 @@
   .attest-report-choices { grid-template-columns:minmax(0,1fr); }
   .attest-form .attest-report-choice { min-height:54px; }
   .attest-result h2 { margin:4px 0 12px; }
+  .attest-finding { padding:12px; }
 }

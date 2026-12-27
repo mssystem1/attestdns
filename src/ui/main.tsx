@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { shortAddr } from "../pulse/wallet";
 import { SwapPanel } from "../pulse/SwapPanel";
+import { findingStatus, findingStatusLabels, type FindingStatus } from "../shared/report";
 import { apiBase, usdc, type UiJob } from "./api";
 import { useAttestDNS } from "./useAttestDNS";
 import "../pulse/styles.css";
@@ -20,6 +21,15 @@ const labels: Record<string, string> = {
   cancelled: "Cancelled before payment",
 };
 const terminal = ["completed", "failed", "cancelled"];
+const findingStatusOrder = Object.keys(findingStatusLabels) as FindingStatus[];
+const findingStatusHelp: Record<FindingStatus, string> = {
+  issue: "The check found a problem, such as a DNS block or a failed HTTP response.",
+  attention: "Review a limitation, such as a DNS reply without authentication, a redirect, or access refusal.",
+  unknown: "There was too little evidence to complete the check.",
+  ok: "The individual check passed at the recorded time.",
+  no_record: "The DNS lookup returned no address of this type. A domain can use just one IP version.",
+  observed: "The report records a value for your review.",
+};
 function statusLabel(job: UiJob) {
   if (job.reportStatus === "verified") return "Primus proof verified";
   if (job.reportStatus === "observed") return "Connection observed";
@@ -88,6 +98,10 @@ function ReportPanel({ m }: { m: Model }) {
   if (!job) return null;
   const receipt = m.receipt?.id === job.id ? m.receipt : null;
   const report = m.report?.id === job.id ? m.report : null;
+  const findings = report?.findings.map(finding => ({ finding, status: findingStatus(report, finding) })) ?? [];
+  const counts = new Map<FindingStatus, number>();
+  for (const { status } of findings) counts.set(status, (counts.get(status) ?? 0) + 1);
+  const visibleStatuses = findingStatusOrder.filter(status => counts.has(status));
   const verification = report?.status === "verified" && report.evidence.verification?.valid
     ? report.evidence.verification : undefined;
   const baseVerification = verification?.network === "eip155:8453" ? verification : undefined;
@@ -107,7 +121,12 @@ function ReportPanel({ m }: { m: Model }) {
     </div>
     {report ? <>
       <article className="attest-report" aria-label="Verification report">
-        <p className="attest-report-summary">{report.summary}</p>
+        {report.kind !== "domain" && <p className="attest-report-summary">{report.summary}</p>}
+        {visibleStatuses.length > 0 && <ul className="attest-finding-overview" role="list" aria-label="Finding status summary">
+          {visibleStatuses.map(status => <li key={status} className="attest-finding-status" data-status={status}>
+            <strong>{counts.get(status)}</strong> {findingStatusLabels[status]}
+          </li>)}
+        </ul>}
         <dl className="attest-details attest-report-facts">
           <dt>Source</dt><dd>{report.sourceUrl.startsWith("https://")
             ? <a href={report.sourceUrl} target="_blank" rel="noreferrer">{report.sourceUrl} ↗</a> : report.sourceUrl}</dd>
@@ -124,11 +143,27 @@ function ReportPanel({ m }: { m: Model }) {
           </> : report.kind === "website" ? <p>This earlier report used direct HTTPS and DNS observations.</p>
             : <p>{verification ? "The verifier accepted the original signed proof on " + verification.network + "." : "See the findings for the reason this check could not produce a verified proof."}</p>}
         </section>
-        <h3>Findings</h3>
-        <div className="attest-findings">{report.findings.map(finding => <div className="attest-finding" key={finding.key}>
-          <strong>{finding.label}</strong>
-          <p className="attest-finding-value">{finding.value === "" ? "(empty string)" : finding.value ?? finding.result}</p>
-        </div>)}</div>
+        <section aria-labelledby="finding-title">
+          <h3 id="finding-title">Findings</h3>
+          <details className="attest-finding-guide">
+            <summary>How to read these statuses</summary>
+            <p>Each status describes one check. Primus verification confirms the signed evidence.</p>
+            <dl>
+              {visibleStatuses.map(status => <React.Fragment key={status}>
+                <dt>{findingStatusLabels[status]}</dt><dd>{findingStatusHelp[status]}</dd>
+              </React.Fragment>)}
+            </dl>
+          </details>
+          <ul className="attest-findings" role="list">
+            {findings.map(({ finding, status }) => <li className="attest-finding" data-status={status} key={finding.key}>
+              <div className="attest-finding-head">
+                <strong>{finding.label}</strong>
+                <span className="attest-finding-status" data-status={status}>{findingStatusLabels[status]}</span>
+              </div>
+              <p className="attest-finding-value">{finding.value === "" ? "(empty string)" : finding.value ?? finding.result}</p>
+            </li>)}
+          </ul>
+        </section>
         <p className="attest-help">{report.scope}</p>
       </article>
       <div className="attest-buttons">

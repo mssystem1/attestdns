@@ -1,4 +1,4 @@
-import type { WebsiteCheck } from "./contracts.js";
+import { tlsVerificationFailureMessage, type WebsiteCheck } from "./contracts.js";
 import { readSignedDnsResponse } from "./domainProof.js";
 
 export const dataReports = [
@@ -12,6 +12,16 @@ export const dataReports = [
 
 export type DataReportId = (typeof dataReports)[number]["id"];
 export interface ReportPayment { transaction: string; amount: string; network: string; blockNumber?: string }
+export const findingStatusLabels = {
+  issue: "Issue found",
+  attention: "Needs attention",
+  unknown: "Unknown",
+  ok: "OK",
+  no_record: "No record",
+  observed: "Observed",
+} as const;
+export type FindingStatus = keyof typeof findingStatusLabels;
+
 export interface ReportFinding {
   key: string;
   label: string;
@@ -19,6 +29,7 @@ export interface ReportFinding {
   value?: string | null;
   path?: string;
   outcome: "observed" | "matched" | "met_minimum" | "unavailable";
+  assessment?: FindingStatus;
   operation?: string;
   expected?: string | null;
   requestedUnit?: string | null;
@@ -58,6 +69,34 @@ export interface ReportInput {
     website?: WebsiteCheck;
     connectionError?: string;
   };
+}
+
+function httpFindingStatus(status: number): FindingStatus {
+  if (status === 401 || status === 403 || status === 429 || (status >= 300 && status < 400)) return "attention";
+  if (status >= 400) return "issue";
+  return status >= 200 ? "ok" : "unknown";
+}
+
+export function findingStatus(report: VerificationReport, finding: ReportFinding): FindingStatus {
+  if (report.status === "unverified") return "unknown";
+  if (finding.assessment) return finding.assessment;
+  if (finding.outcome === "unavailable") {
+    return report.evidence.errorCode === "proof_source_tls_failed" ? "issue" : "unknown";
+  }
+  const website = report.evidence.website;
+  if (report.kind === "website" && website) {
+    switch (finding.key) {
+      case "dns_filter":
+      case "https":
+      case "expiry":
+        return "ok";
+      case "dnssec":
+        return website.dnssec === "secure" ? "ok" : website.dnssec === "insecure" ? "attention" : "unknown";
+      case "response":
+        return httpFindingStatus(website.status);
+    }
+  }
+  return finding.outcome === "observed" ? "observed" : "ok";
 }
 
 export function fieldLabel(path: string) {
@@ -100,32 +139,53 @@ export function verificationReport(receipt: ReportInput): VerificationReport {
   if (receipt.domain) {
     const lookups = receipt.domain.dnsProofs.map(({ proof }) => readSignedDnsResponse(proof));
     const blocked = lookups.some(lookup => lookup.blocked);
-    const resolved = lookups.every(lookup => lookup.status === 0) && lookups.some(lookup => lookup.addresses.length);
-    const dnssec = lookups.every(lookup => lookup.status === 0 && lookup.authenticated);
+    const lookupsComplete = lookups.length === 2 && !blocked && lookups.every(lookup => lookup.status === 0);
+    const resolved = lookupsComplete && lookups.some(lookup => lookup.addresses.length);
+    const dnssec = lookupsComplete && lookups.every(lookup => lookup.authenticated);
     const verdict = blocked ? "Cloudflare returned a malware or phishing block."
       : resolved ? "Cloudflare’s malware and phishing filter returned no block."
         : "The DNS filter result was inconclusive because the resolver did not return usable address records.";
     findings.unshift(
-      { key: "threat_screen", label: "Malware and phishing", outcome: blocked || resolved ? "observed" : "unavailable", result: verdict },
+      { key: "threat_screen", label: "Malware and phishing", outcome: blocked || resolved ? "observed" : "unavailable",
+        assessment: blocked ? "issue" : resolved ? "ok" : "unknown", result: verdict },
       { key: "dnssec", label: "DNSSEC authentication", outcome: "observed",
-        result: dnssec ? "Authenticated. Cloudflare validated the DNS lookups with DNSSEC."
+        assessment: !lookupsComplete ? "unknown" : dnssec ? "ok" : "attention",
+        result: !lookupsComplete ? "The resolver did not return enough evidence to check DNSSEC for both lookups."
+          : dnssec ? "Authenticated. Cloudflare validated the DNS lookups with DNSSEC."
           : "Unverified. Cloudflare did not authenticate both DNS lookups with DNSSEC." },
-      ...lookups.map(lookup => ({ key: "dns_" + lookup.type, label: lookup.type === "A" ? "DNS IPv4" : "DNS IPv6",
-        outcome: "observed" as const, result: lookup.addresses.length ? lookup.addresses.join(", ") : "No address returned. DNS code " + lookup.status + "." })),
+      ...lookups.map((lookup): ReportFinding => {
+        const family = lookup.type === "A" ? "IPv4" : "IPv6";
+        const finding = { key: "dns_" + lookup.type, label: "DNS " + family, outcome: "observed" as const };
+        if (lookup.blocked) {
+          return { ...finding, assessment: "issue", result: "Cloudflare returned a blocking address for this DNS lookup." };
+        }
+        if (lookup.status !== 0) {
+          return { ...finding, assessment: "issue", result: "The resolver reported a DNS lookup error (code " + lookup.status + ")." };
+        }
+        if (lookup.addresses.length === 0) {
+          return { ...finding, assessment: "no_record", result: "The resolver returned no " + family + " address." };
+        }
+        return { ...finding, assessment: "ok", result: lookup.addresses.join(", ") };
+      }),
     );
     const { website, connectionError } = receipt.domain;
     if (website) {
       findings.push(
-        { key: "https", label: "HTTPS certificate · AttestDNS observation", outcome: "observed",
+        { key: "https", label: "HTTPS certificate · AttestDNS observation", outcome: "observed", assessment: "ok",
           result: "The server presented a valid certificate for " + website.hostname +
             (website.certificateExpiresAt ? " that expires on " + website.certificateExpiresAt.slice(0, 10) + " (UTC)." : ".") },
-        { key: "http", label: "HTTP response · AttestDNS observation", outcome: "observed",
+        { key: "http", label: "HTTP response · AttestDNS observation", outcome: "observed", assessment: httpFindingStatus(website.status),
           result: websiteResponse(website.status, website.responseType) + " (HTTP " + website.status + ")" +
             (website.redirectHost ? " to " + website.redirectHost : "") + "." },
       );
     } else {
-      findings.push({ key: "https", label: "HTTPS connection · AttestDNS observation", outcome: "unavailable",
-        result: connectionError ?? "The HTTPS connection could not be observed." });
+      findings.push(
+        { key: "https", label: "HTTPS connection · AttestDNS observation", outcome: "unavailable",
+          assessment: connectionError === tlsVerificationFailureMessage ? "issue" : "unknown",
+          result: connectionError ?? "The HTTPS connection could not be observed." },
+        { key: "http", label: "HTTP response · AttestDNS observation", outcome: "unavailable",
+          assessment: "unknown", result: "No HTTP response was available for this check." },
+      );
     }
     const timestamp = Math.max(...receipt.domain.dnsProofs.map(({ proof }) => proof.timestamp));
     return {
@@ -202,7 +262,7 @@ export function reportMarkdown(report: VerificationReport) {
   return [
     "# " + report.title, "", "Report ID " + escape(report.id), "Source " + escape(report.sourceUrl),
     "Observed " + report.observedAt, "", "## Findings", "",
-    ...report.findings.map(item => "- **" + escape(item.label) + "**. " + escape(item.result) +
+    ...report.findings.map(item => "- **" + escape(item.label) + "** — " + findingStatusLabels[findingStatus(report, item)] + ". " + escape(item.result) +
       (item.exactValueHidden ? " The exact value is private." : "") + (item.path ? " Field " + escape(item.path) + "." : "")),
     "", "## Evidence", "",
     ...(report.evidence.verification ? ["Primus verifier " + escape(report.evidence.verification.verifier) + " on " + escape(report.evidence.verification.network),

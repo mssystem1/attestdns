@@ -57,7 +57,8 @@ async function fixture(context: TestContext, options: { holdProof?: boolean; fai
     assert.ok(query);
     const type = query.type === "A" ? 1 : 28;
     const value = JSON.stringify({ Status: 0, TC: false, AD: false, CD: false, Question: [{ name: query.hostname, type }],
-      Answer: [{ type, data: type === 1 ? "8.8.8.8" : "2606:4700::1111" }] });
+      Answer: type === 28 && query.hostname === "www.ai-pulse.tech" ? []
+        : [{ type, data: type === 1 ? "8.8.8.8" : "2606:4700::1111" }] });
     return { ...evidence, requestHash: execution.expectedRequestHash, proof: { ...evidence.proof,
       timestamp: Date.now(), request: { ...evidence.proof.request, url: request.targetUrl }, recipient: request.recipient,
       data: JSON.stringify({ dnsAnswer: value }) }, claims: [{ name: "dnsAnswer", operation: "reveal", value }] };
@@ -182,12 +183,16 @@ test("browser fixture: zero-ETH Base purchase, declined signing, export, reload,
   assert.equal(receipt.payment.amount, "10000");
   assert.equal(receipt.domain.dnsProofs.length, 2);
   const reportDownload = page.waitForEvent("download"); await page.getByRole("button", {name:"Download report",exact:true}).click();
-  const reportFile = await (await reportDownload).path(); assert.ok(reportFile); assert.match(readFileSync(reportFile,"utf8"), /## Findings/);
+  const reportFile = await (await reportDownload).path(); assert.ok(reportFile);
+  assert.match(readFileSync(reportFile, "utf8"), /DNS IPv6\*\* — No record/);
   await page.reload(); await ready(page);
   assert.equal(state.native, 0n); assert.equal(state.proofs, 2); assert.equal(state.settlements, 1); assert.equal(methods.includes("eth_sendTransaction"), false);
   await page.getByRole("button", { name: "History", exact: true }).click();
   await page.getByRole("button", { name: "Open report", exact: true }).click();
   await page.getByRole("article", { name: "Verification report", exact: true }).getByText("DNSSEC authentication", { exact: true }).waitFor();
+  await page.locator(".attest-finding").filter({ hasText: "DNS IPv6" }).getByText("No record", { exact: true }).waitFor();
+  await page.getByText("How to read these statuses", { exact: true }).click();
+  await page.getByText(/A domain can use just one IP version/).waitFor();
   await page.setViewportSize({ width: 360, height: 800 }); assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   mkdirSync(new URL("../.pulse/qualification/", import.meta.url), { recursive: true });
   await page.screenshot({ path: fileURLToPath(new URL("../.pulse/qualification/browser-fixture-mobile.png", import.meta.url)), fullPage: true });
@@ -208,6 +213,10 @@ test("browser fixture: a refused page still returns a single paid report with ve
   await pay(page); await ready(page);
   await page.getByText("The server denied access from AttestDNS (HTTP 403).", { exact: true }).waitFor();
   await page.getByText("Unverified. Cloudflare did not authenticate both DNS lookups with DNSSEC.", { exact: true }).waitFor();
+  const overview = page.getByRole("list", { name: "Finding status summary" });
+  await overview.getByText("2 Needs attention", { exact: true }).waitFor();
+  await overview.getByText("4 OK", { exact: true }).waitFor();
+  await page.locator(".attest-finding").filter({ hasText: "HTTP response" }).getByText("Needs attention", { exact: true }).waitFor();
   assert.equal(state.websiteChecks, 1); assert.equal(state.settlements, 1); assert.equal(state.proofs, 2);
   const event = page.waitForEvent("download");
   await page.getByRole("button", { name: "Download evidence JSON", exact: true }).click();
@@ -217,6 +226,7 @@ test("browser fixture: a refused page still returns a single paid report with ve
   assert.equal(report.evidence.payment.amount, "10000");
   assert.equal(report.evidence.verification.valid, true);
   assert.equal(report.findings.find((item: { key: string }) => item.key === "threat_screen")?.outcome, "observed");
+  assert.equal(report.findings.find((item: { key: string }) => item.key === "http")?.assessment, "attention");
   await page.reload();
   await page.getByRole("button", { name: "History", exact: true }).click();
   await page.getByRole("button", { name: "Open report", exact: true }).click();

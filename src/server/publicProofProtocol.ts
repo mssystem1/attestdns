@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { claimSchema, verifyRequestSchema, walletAddressSchema } from "../shared/contracts.js";
+import { claimSchema, tlsVerificationFailureMessage, verifyRequestSchema, walletAddressSchema } from "../shared/contracts.js";
 import { attestationSchema } from "./primusVerifier.js";
 import { defaultHttpResponseLimits } from "./httpResponseGuard.js";
 import { isPublicDestination, isSourcePolicyErrorCode, sourcePolicyVersion, type PreparedSource } from "./sourcePolicy.js";
@@ -15,7 +15,7 @@ export const proofExecutionErrors = {
   proof_claim_unsatisfied: ["The source did not satisfy the requested claim.", 422, false],
   proof_field_missing: ["A requested field is absent from the source response.", 422, false],
   proof_source_parse_failed: ["The source value could not be parsed for the requested claim.", 422, false],
-  proof_source_tls_failed: ["The source TLS connection could not be verified.", 502, false],
+  proof_source_tls_failed: [tlsVerificationFailureMessage, 502, false],
   proof_invalid: ["The attestation did not pass receipt policy checks.", 502, false],
   proof_signature_invalid: ["The original attestation signature could not be verified.", 502, false],
   proof_worker_failed: ["The attestation worker could not finish safely.", 502, true],

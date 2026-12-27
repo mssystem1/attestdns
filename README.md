@@ -16,6 +16,8 @@ AttestDNS sells one domain security report. Enter a public domain or HTTPS addre
 
 ### Interpret the result
 
+The report shows a count of findings by status. **OK** means an individual check passed. **Needs attention** marks limited evidence or access, such as an unauthenticated DNS reply, a redirect or HTTP 403. **Issue found** marks an observed problem. **Unknown** means the available evidence fell short. **No record** identifies a DNS lookup with no address for that IP version. **Observed** labels an API value reported for review. The Markdown report includes the same labels.
+
 - **Malware and phishing screen.** The existing Cloudflare DNS filter reports whether the hostname was blocked at lookup. A successful report can say the filter returned no block. It cannot identify previously unknown scams. A DNS block during preflight stops the quote.
 - **DNSSEC authentication.** An authenticated reply passed the resolver's signature validation. An unverified reply lacks that assurance. A DNSSEC result describes the DNS answer and gives no verdict about the operator or page content.
 - **Primus proofs.** The report shows **Primus proofs passed the Base verifier**, the verifier contract, the check blocks and the original proofs. The contract calls are read-only. The BaseScan payment link records the USDC settlement. [Primus verifier deployments](https://docs.primuslabs.xyz/enterprise/onchain-interaction/overview/) · [Ethereum call semantics](https://ethereum.github.io/execution-apis/api/methods/eth_call/).

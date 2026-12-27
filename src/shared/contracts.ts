@@ -38,6 +38,7 @@ export const websiteCheckSchema = z.object({
   redirectHost: z.string().max(253).optional(),
 }).strict();
 export type WebsiteCheck = z.infer<typeof websiteCheckSchema>;
+export const tlsVerificationFailureMessage = "The source TLS connection could not be verified.";
 
 export const claimSchema = z.object({
   name: z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/),
