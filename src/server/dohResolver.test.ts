@@ -61,6 +61,14 @@ test("real HTTP DNS adapter queries both families at the fixed endpoint with hos
   }
 });
 
+test("only website reports carry the filter evidence from the resolver", async context => {
+  const provider = await fixture(context);
+  const policy = new SourcePolicy({ resolve: provider.resolve });
+  const website = await policy.prepare(verifyRequestSchema.parse({ targetUrl: "https://example.com/", reportType: "website", recipient: owner }));
+  assert.equal(website.malwareFilter, "cloudflare");
+  assert.equal(Object.hasOwn(await policy.prepare(input()), "malwareFilter"), false);
+});
+
 test("unsigned DNS remains distinct from a failed required DNSSEC check", async context => {
   const provider = await fixture(context, type => answer(type, { secure: false }));
   assert.equal((await new SourcePolicy({ resolve: provider.resolve }).prepare(input())).dnssec, "insecure");

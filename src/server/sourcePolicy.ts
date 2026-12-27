@@ -13,7 +13,7 @@ const messages = {
   source_forbidden_destination: "This source resolves to a destination the service cannot access.",
   source_credentials_in_url: "Use a registered source connector for credentials.",
   source_dns_failed: "The source domain could not be resolved safely. Try again later.",
-  source_domain_blocked: "The source is blocked by the configured DNS safety policy.",
+  source_domain_blocked: "The DNS safety resolver returned a blocked address for this hostname. Treat it as a possible malware or phishing warning.",
   source_dnssec_failed: "The source requires a valid DNSSEC response from a validating resolver.",
   source_profile_required: "This request requires an approved read-only source profile.",
   source_template_unavailable: "This source template is unavailable.",
@@ -55,6 +55,7 @@ export class SourcePolicyError extends Error {
 export interface DnsAnswer {
   addresses: ReadonlyArray<{ address: string; family: 4 | 6; ttl: number }>;
   dnssec: "secure" | "insecure" | "bogus" | "unavailable";
+  malwareFilter?: "cloudflare";
 }
 export type ResolveSource = (hostname: string, signal: AbortSignal) => Promise<DnsAnswer>;
 
@@ -147,6 +148,7 @@ export interface PreparedSource {
   readonly credentialRef?: string;
   readonly addresses: DnsAnswer["addresses"];
   readonly dnssec: DnsAnswer["dnssec"];
+  readonly malwareFilter?: DnsAnswer["malwareFilter"];
   readonly validatedAt: number;
   readonly destinationExpiresAt: number;
   readonly redirectPolicy: "reject";
@@ -336,6 +338,7 @@ export class SourcePolicy {
     return Object.freeze({ ...binding, headers: Object.freeze(headers), hostname, claims,
       requestHash: createHash("sha256").update(stableJson(binding)).digest("hex"),
       addresses: Object.freeze(answer.addresses.map(item => Object.freeze({ ...item }))), dnssec: answer.dnssec,
+      ...(request.reportType === "website" && answer.malwareFilter ? { malwareFilter: answer.malwareFilter } : {}),
       validatedAt, destinationExpiresAt: validatedAt + Math.min(30, ...answer.addresses.map(item => item.ttl)) * 1000,
     });
   }

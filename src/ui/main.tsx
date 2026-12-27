@@ -15,14 +15,17 @@ const labels: Record<string, string> = {
   reconciling: "Checking payment confirmation",
   checking: "Checking the website",
   proving: "Reading the provider with Primus",
-  verifying: "Verifying the Primus proof",
+  verifying: "Checking the Primus proof with the Base verifier",
   completed: "Report ready",
   failed: "Stopped before payment",
   cancelled: "Cancelled before payment",
 };
 const terminal = ["completed", "failed", "cancelled"];
 function statusLabel(job: UiJob) {
-  return job.reportStatus === "unavailable" ? "Report ready · Check unavailable" : labels[job.stage] ?? job.stage;
+  if (job.reportStatus === "verified") return "Primus proof verified";
+  if (job.reportStatus === "observed") return "Connection observed";
+  if (job.reportStatus === "unavailable") return "Report ready · Check unavailable";
+  return labels[job.stage] ?? job.stage;
 }
 
 function SourceForm({ m }: { m: Model }) {
@@ -57,7 +60,7 @@ function SourceForm({ m }: { m: Model }) {
           <p>Redirect destination <code>{recovery.targetUrl}</code></p>
           <button className="attest-secondary" type="button" onClick={() => m.useRedirectAddress(recovery.targetUrl)}>Use redirect address</button>
         </>}
-        {recovery && <p>The quote stopped before payment.</p>}
+        <p>No payment was requested.</p>
       </div>}
       <button className="attest-primary attest-price-button" type="submit"
         disabled={!m.available || !m.url.trim() || m.retrySeconds > 0}>
@@ -78,12 +81,13 @@ function ReportReview({ m }: { m: Model }) {
     <div className="attest-preview-sheet">
       <span className="attest-preview-title">{m.preset?.title ?? "Website connection report"}</span>
       {m.preset ? <ul>
-        <li>{m.preset.detail}</li><li>Observation time and independently checked Primus proof.</li>
+        <li>{m.preset.detail}</li><li>A signed Primus proof when it passes the Base verifier.</li>
       </ul> : <ul>
         <li>Whether the HTTPS certificate is valid for {m.sourceHost ? <strong>{m.sourceHost}</strong> : "the host"} and when it expires.</li>
-        <li>Whether DNS records were verified, and how this address responded, including redirects or denied access.</li>
+        <li>Whether DNSSEC authenticated the reply and whether the DNS malware filter flagged the hostname.</li>
+        <li>How this exact address responded, including redirects and denied access.</li>
       </ul>}
-      <div className="attest-preview-evidence">Downloadable findings · Base payment evidence · Saved in wallet history</div>
+      <div className="attest-preview-evidence">{m.preset ? "Primus data report" : "Direct website check · No Primus attestation"}</div>
     </div>
     {review ? <>
       <dl className="attest-details">
@@ -109,16 +113,19 @@ function ReportPanel({ m }: { m: Model }) {
   if (!job) return null;
   const receipt = m.receipt?.id === job.id ? m.receipt : null;
   const report = m.report?.id === job.id ? m.report : null;
+  const verification = report?.kind === "data" && report.status === "verified" && report.evidence.verification?.valid
+    ? report.evidence.verification : undefined;
+  const baseVerification = verification?.network === "eip155:8453" ? verification : undefined;
   const stopped = job.stage === "failed" || job.stage === "cancelled";
   const website = job.reportType === "website";
-  const steps = website ? ["Confirm payment", "Check connection", "Save report"] : ["Confirm payment", "Read provider data", "Verify proof", "Save report"];
+  const steps = website ? ["Confirm payment", "Check connection", "Save report"] : ["Confirm payment", "Generate Primus proof", "Check Base verifier", "Save report"];
   const current = job.stage === "completed" ? steps.length - 1 : job.stage === "verifying" ? 2
     : job.paymentState === "settled" || job.stage === "proving" ? 1 : 0;
   const progress = job.stage === "completed" ? "Opening your saved report…" : "AttestDNS saves the outcome in this wallet’s history.";
   return <section ref={m.resultRef} tabIndex={-1} className="attest-card attest-result" aria-labelledby="progress-title">
     <div className="attest-section-head">
       <h2 id="progress-title">{report?.title ?? statusLabel(job)}</h2>
-      {report ? <span className="attest-result-tag">{report.status === "verified" ? "Primus proof verified" : report.status === "unavailable" ? "Check unavailable" : "Connection observed"}</span>
+      {report ? <span className="attest-result-tag">{verification ? "Primus proof verified" : report.status === "observed" ? "Connection observed" : "Check unavailable"}</span>
         : !terminal.includes(job.stage) && <output aria-label="Elapsed time">{Math.max(0, Math.floor((m.clock - Date.parse(job.createdAt)) / 1000))}s</output>}
     </div>
     {report ? <>
@@ -128,8 +135,16 @@ function ReportPanel({ m }: { m: Model }) {
           <dt>Source</dt><dd>{report.sourceUrl.startsWith("https://")
             ? <a href={report.sourceUrl} target="_blank" rel="noreferrer">{report.sourceUrl} ↗</a> : report.sourceUrl}</dd>
           <dt>Checked</dt><dd><time dateTime={report.observedAt}>{new Date(report.observedAt).toLocaleString()}</time></dd>
-          <dt>Payment</dt><dd>{usdc(report.evidence.payment.amount)} USDC · <a href={"https://basescan.org/tx/" + report.evidence.payment.transaction} target="_blank" rel="noreferrer">Base transaction ↗</a></dd>
+          <dt>Payment</dt><dd>{usdc(report.evidence.payment.amount)} USDC · <a href={"https://basescan.org/tx/" + report.evidence.payment.transaction} target="_blank" rel="noreferrer">View payment on BaseScan ↗</a></dd>
         </dl>
+        <section className="attest-proof-status" data-verified={Boolean(verification)} aria-label="Primus attestation status">
+          <h3>{baseVerification ? "Primus proof passed the Base verifier" : verification ? "Primus proof verified" : report.kind === "website" ? "No Primus attestation requested" : "Primus proof unavailable"}</h3>
+          {baseVerification ? <>
+            <p>The verifier checked the signed proof using the state at Base block {baseVerification.blockNumber}. This read-only check creates no proof transaction.</p>
+            <a href={"https://basescan.org/address/" + baseVerification.verifier} target="_blank" rel="noreferrer">View Primus verifier contract ↗</a>
+          </> : report.kind === "website" ? <p>This report uses direct HTTPS and DNS observations. Choose a supported API data report to request a signed Primus proof.</p>
+            : <p>{verification ? "The verifier accepted the original signed proof on " + verification.network + "." : "See the findings for the reason this check could not produce a verified proof."}</p>}
+        </section>
         <h3>Findings</h3>
         <div className="attest-findings">{report.findings.map(finding => <div className="attest-finding" key={finding.key}>
           <strong>{finding.label}</strong>
@@ -149,7 +164,6 @@ function ReportPanel({ m }: { m: Model }) {
         {report.evidence.website?.certificateFingerprint && <p>Certificate SHA-256 <code>{report.evidence.website.certificateFingerprint}</code></p>}
         {report.evidence.errorCode && <p>Check outcome <code>{report.evidence.errorCode}</code></p>}
         {receipt && <>
-          <p>Primus verifier <code>{receipt.verification.verifier}</code> confirmed the proof on Base at block {receipt.verification.blockNumber}.</p>
           <pre tabIndex={0} aria-label="Original Primus attestation JSON">{JSON.stringify(receipt.proof, null, 2)}</pre>
         </>}
       </details>

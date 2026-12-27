@@ -91,7 +91,7 @@ export function verificationReport(receipt: ReportInput): VerificationReport {
   });
   const proofTime = typeof receipt.proof.timestamp === "number" ? new Date(receipt.proof.timestamp) : null;
   return {
-    reportVersion: "1.0.0", id: receipt.id, kind: "data", title: "Verified data report", sourceUrl,
+    reportVersion: "1.0.0", id: receipt.id, kind: "data", title: receipt.verification.valid ? "Verified data report" : "Data verification report", sourceUrl,
     observedAt: proofTime && Number.isFinite(proofTime.getTime()) ? proofTime.toISOString() : receipt.completedAt,
     completedAt: receipt.completedAt, status: receipt.verification.valid ? "verified" : "unverified",
     summary: findings.length === 1 ? findings[0]!.label + ": " + findings[0]!.result
@@ -114,18 +114,25 @@ export function websiteResponse(status: number, format: WebsiteCheck["responseTy
 }
 
 export function connectionReport(input: { id: string; kind: "website" | "data"; sourceUrl: string; completedAt: string;
-  requestHash: string; payment: ReportPayment; website?: WebsiteCheck; error?: { code: string; message: string } }): VerificationReport {
+  requestHash: string; payment: ReportPayment; website?: WebsiteCheck; malwareFilter?: "cloudflare";
+  error?: { code: string; message: string } }): VerificationReport {
   const { website, error, kind, completedAt } = input;
   const findings: ReportFinding[] = [];
   if (website) {
-    findings.push({ key: "https", label: "HTTPS identity", outcome: "observed",
+    findings.push({ key: "dns_filter", label: "Malware and phishing screen",
+      outcome: input.malwareFilter ? "observed" : "unavailable",
+      result: input.malwareFilter === "cloudflare" ? "Cloudflare’s DNS filter did not block this hostname at the time of the lookup."
+        : "This report has no saved DNS filter result." });
+    findings.push({ key: "dnssec", label: "DNSSEC authentication", outcome: "observed", result: website.dnssec === "secure"
+      ? "Authenticated. The resolver validated the DNS answer using DNSSEC."
+      : website.dnssec === "insecure"
+        ? "Unverified. The resolver did not authenticate the DNS answer with DNSSEC."
+        : "DNSSEC status was unavailable for this check." });
+    findings.push({ key: "https", label: "HTTPS certificate", outcome: "observed",
       result: "A valid certificate was presented for " + website.hostname + (website.tlsProtocol ? " over " + website.tlsProtocol : "") + "." });
     findings.push({ key: "response", label: "Website response", outcome: "observed",
       result: websiteResponse(website.status, website.responseType) + " (HTTP " + website.status + ")" +
         (website.redirectHost ? " to " + website.redirectHost : "") + "." });
-    findings.push({ key: "dnssec", label: "DNS record integrity", outcome: "observed", result: website.dnssec === "secure"
-      ? "The resolver validated the DNS answer with DNSSEC." : website.dnssec === "insecure"
-        ? "The resolver returned an unsigned DNS answer." : "The resolver could not determine DNSSEC status." });
     if (website.certificateExpiresAt) findings.push({ key: "expiry", label: "Certificate expiry", outcome: "observed",
       result: "The observed certificate expires on " + website.certificateExpiresAt.slice(0, 10) + " (UTC)." });
   } else {
@@ -138,7 +145,7 @@ export function connectionReport(input: { id: string; kind: "website" | "data"; 
     observedAt: website?.checkedAt ?? completedAt, completedAt, status: website ? "observed" : "unavailable", findings,
     summary: website ? websiteResponse(website.status, website.responseType) + " (HTTP " + website.status + ")." : findings[0]!.result,
     evidence: { requestHash: input.requestHash, payment: input.payment, website, errorCode: error?.code },
-    scope: website ? "AttestDNS recorded the DNS answer, TLS certificate and HTTP response from its own connection at the time shown. The Base transaction records payment."
+    scope: website ? "These observations apply to the exact hostname and time shown. DNSSEC covers the DNS answer, and HTTPS covers the server certificate and connection. A site can pass both checks and still host a scam."
       : "The report records the check outcome and the confirmed Base payment. Source evidence is available when the check succeeds.",
   };
 }

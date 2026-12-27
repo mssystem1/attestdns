@@ -38,6 +38,8 @@ Both responses must carry the validating resolver's authenticated-data flag to r
 
 HTTP errors contain the existing request identifier and `paymentState: not_requested`. They disclose no raw resolver diagnostics or sensitive source URL fields. Rejected checks never invoke the quote/proof handler.
 
+For paid connection reports, the job stores when the filtering resolver allowed the lookup. The report shows the malware and phishing screening observation alongside DNSSEC and HTTPS findings. An allowed lookup means this provider returned no block at that time. A successful DNSSEC check authenticates the DNS data and leaves the site's trustworthiness for the buyer to evaluate. Archived reports without saved filter provenance identify that result as unavailable. [How Cloudflare filtering works](https://developers.cloudflare.com/1.1.1.1/setup/) · [What DNSSEC authenticates](https://www.icann.org/resources/pages/dnssec-what-is-it-why-important-2019-03-05-en).
+
 ## Reproducible evidence
 
 `npm run check:sources` tests the actual default `SourcePolicy` against three fixed public test names. It performs no source-page fetch, Primus attestation, buyer payment or transaction. [Recorded live result](evidence/source-dns-screening.json): signed public IPv4/IPv6 answers accepted; Cloudflare's benign malware test blocked; the deliberately broken DNSSEC test failed resolution.

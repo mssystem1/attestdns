@@ -141,7 +141,12 @@
 .attest-report-summary { margin:0 0 22px; color:#c5d7e4; font-size:15px; line-height:1.55; overflow-wrap:anywhere; }
 .attest-report-facts { grid-template-columns:70px minmax(0,1fr); margin:0 0 24px; font-size:13px; }
 .attest-report-facts dd { text-align:left; }
-.attest-report-facts a,.attest-proof a { color:#8af2d3; }
+.attest-report-facts a,.attest-proof a,.attest-proof-status a { color:#8af2d3; }
+.attest-proof-status { margin:0 0 24px; padding:15px; border:1px solid #ffffff20; border-radius:12px; background:#00000018; }
+.attest-proof-status[data-verified="true"] { border-color:#00e5ac55; background:#00e5ac0a; }
+.attest-proof-status p,.attest-proof-status a { font-size:13px; line-height:1.55; }
+.attest-proof-status p { margin:6px 0 0; color:#b9cadd; }
+.attest-proof-status a { display:inline-block; margin-top:7px; }
 .attest-findings { display:grid; gap:10px; margin-top:12px; }
 .attest-finding { border:1px solid #ffffff15; border-radius:12px; padding:15px; background:#00000018; min-width:0; }
 .attest-finding strong,.attest-finding p { overflow-wrap:anywhere; }

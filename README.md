@@ -13,6 +13,14 @@ AttestDNS turns a public HTTPS source into a report that a buyer or agent can us
 
 Every settled purchase creates a report with findings or an explicit unavailable outcome, plus its confirmed Base payment evidence. Reports can be exported as JSON or Markdown. A verified data report also provides the original signed receipt. A report describes what was observable from a particular connection or proof session at a particular time.
 
+### Interpret the result
+
+- **Malware and phishing screen.** The existing Cloudflare DNS filter reports whether the hostname was blocked at lookup. A successful report can say the filter returned no block. It cannot identify previously unknown scams. A DNS block during preflight stops the quote.
+- **DNSSEC authentication.** An authenticated reply passed the resolver's signature validation. An unverified reply lacks that assurance. A DNSSEC result describes the DNS answer and gives no verdict about the operator or page content.
+- **Primus proof.** A successful data report shows **Primus proof passed the Base verifier**, the verifier contract, the block used for the check and the signed proof download. The contract call is read-only. The BaseScan payment link shows the USDC transfer. Website connection reports identify their evidence as direct DNS and HTTPS observations. [Primus verifier deployments](https://docs.primuslabs.xyz/enterprise/onchain-interaction/overview/) · [Ethereum call semantics](https://ethereum.github.io/execution-apis/api/methods/eth_call/).
+
+The DNS filter observation is saved with new reports. Older reports show their recorded DNS and TLS findings. [DNS screening details](docs/DNS.md).
+
 ## Buy a report
 
 1. **Enter the address.** Enter a public website or API URL. Website connection reports accept addresses that pass source policy. The app offers a named data check where it recognizes the supplied endpoint. For an eligible public JSON API, agents can request a specific field or condition through the API.

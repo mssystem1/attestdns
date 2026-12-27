@@ -36,7 +36,8 @@ async function fixture(context: TestContext, options: { holdProof?: boolean; hol
     native: options.payment === 0n ? 1_000_000_000_000_000n : 0n, losePaidResponse: options.losePaidResponse ?? false,
     proofs: 0, websiteChecks: 0, settlements: 0, fundingTransactions: 0, lostResponses: 0 };
   const methods: string[] = []; let releaseProof = () => {}; let releaseCheckpoint = () => {};
-  const sourcePolicy = new SourcePolicy({ resolve: async () => ({ addresses: [{ address: "8.8.8.8", family: 4, ttl: 30 }], dnssec: "insecure" }) });
+  const sourcePolicy = new SourcePolicy({ resolve: async () => ({ addresses: [{ address: "8.8.8.8", family: 4, ttl: 30 }],
+    dnssec: "insecure", malwareFilter: "cloudflare" }) });
   const engine: PublicProofEngine = { execute: async (request, execution) => {
     assert.equal(state.settlements, 1);
     state.proofs++;
@@ -167,6 +168,11 @@ test("browser fixture: zero-ETH Base purchase, declined signing, export, reload,
   state.decline = true; await pay(page); await page.getByRole("alert").waitFor();
   assert.equal(state.proofs, 0); assert.equal(state.settlements, 0);
   state.decline = false; await pay(page); await ready(page);
+  const proof = page.getByRole("region", { name: "Primus attestation status" });
+  await proof.getByRole("heading", { name: "Primus proof passed the Base verifier", exact: true }).waitFor();
+  assert.match((await proof.getByRole("link", { name: /View Primus verifier contract/ }).getAttribute("href")) ?? "",
+    /^https:\/\/basescan\.org\/address\/0x[0-9a-f]{40}$/i);
+  await page.getByRole("link", { name: /View payment on BaseScan/ }).waitFor();
   const downloadEvent = page.waitForEvent("download"); await page.getByRole("button", { name: "Download Primus proof" }).click();
   const download = await downloadEvent; const file = await download.path(); assert.ok(file);
   assert.equal(JSON.parse(readFileSync(file, "utf8")).payment.amount, "10000");
@@ -207,6 +213,7 @@ test("browser fixture: report choices follow the entered URL and a paid access r
   assert.equal(await page.getByRole("button", { name: "Pay 0.01 USDC & create report →", exact: true }).count(), 0);
   const bybitRequest = page.waitForRequest(request => request.url().endsWith("/attestdns/api/verify") && request.method() === "POST");
   await review("api.bybit.com/v5/system/status");
+  await page.getByText("Direct website check · No Primus attestation", { exact: true }).waitFor();
   const bybitQuoteBody = (await bybitRequest).postDataJSON();
   assert.equal(bybitQuoteBody.targetUrl, "https://api.bybit.com/v5/system/status");
   assert.equal(bybitQuoteBody.reportType, "website");
@@ -216,6 +223,10 @@ test("browser fixture: report choices follow the entered URL and a paid access r
   await pay(page);
   await page.getByRole("heading", { name: "Website connection report", exact: true }).waitFor();
   await page.getByText("The server denied access from AttestDNS (HTTP 403).", { exact: true }).first().waitFor();
+  await page.getByRole("heading", { name: "No Primus attestation requested", exact: true }).waitFor();
+  await page.getByText("Cloudflare’s DNS filter did not block this hostname at the time of the lookup.", { exact: true }).waitFor();
+  await page.getByText("Unverified. The resolver did not authenticate the DNS answer with DNSSEC.", { exact: true }).waitFor();
+  assert.equal(await page.getByRole("button", { name: "Download Primus proof" }).count(), 0);
   assert.equal(state.websiteChecks, 1); assert.equal(state.settlements, 1); assert.equal(state.proofs, 0);
   const event = page.waitForEvent("download");
   await page.getByRole("button", { name: "Download evidence JSON", exact: true }).click();
@@ -223,6 +234,8 @@ test("browser fixture: report choices follow the entered URL and a paid access r
   const report = JSON.parse(readFileSync(path, "utf8"));
   assert.equal(report.evidence.website.status, 403);
   assert.equal(report.evidence.payment.amount, "10000");
+  assert.equal(report.evidence.verification, undefined);
+  assert.equal(report.findings.find((item: { key: string }) => item.key === "dns_filter")?.outcome, "observed");
   await page.reload();
   await page.getByRole("button", { name: "History", exact: true }).click();
   await page.getByRole("button", { name: "Open report", exact: true }).click();

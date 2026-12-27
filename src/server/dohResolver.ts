@@ -127,7 +127,7 @@ export function createSourceDnsResolver(options: {
         ttl: Math.max(0, Math.floor(address.ttl - Math.max(0, completedAt - item.startedAt) / 1000)),
       })));
       if (resolved.length > 64) throw unavailable();
-      return { addresses: resolved, dnssec: result.every(item => item.data.AD) ? "secure" : "insecure" };
+      return { addresses: resolved, dnssec: result.every(item => item.data.AD) ? "secure" : "insecure", malwareFilter: "cloudflare" };
     } catch (error) {
       const reason = controller.signal.aborted ? controller.signal.reason : error;
       const failure = reason instanceof SourceDnsError ? reason : unavailable();

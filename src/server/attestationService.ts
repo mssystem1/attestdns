@@ -8,7 +8,7 @@ import { basePaymentChallenge, createBasePaymentQuote, paymentResourceUrl, verif
 import type { BasePaymentConfiguration } from "./paymentConfig.js";
 import type { PublicProofEngine, VerifiedPublicProof } from "./publicProofEngine.js";
 import { ProofExecutionError } from "./publicProofProtocol.js";
-import { SourcePolicy, SourcePolicyError } from "./sourcePolicy.js";
+import { SourcePolicy, SourcePolicyError, type DnsAnswer } from "./sourcePolicy.js";
 import { capability, digest, JournalError, type JournalStore } from "./journalStore.js";
 import { SettlementUncertainError, type CheckedSettlement, type SettlementAdapter } from "./baseSettlement.js";
 
@@ -19,7 +19,7 @@ export interface AttestationJob {
   request: VerifyRequest; quote: BasePaymentQuote; recoveryDigest: string;
   createdAt: number; updatedAt: number; payment?: BasePaymentVerification;
   lease?: { token: string; until: number }; result?: VerifiedPublicProof;
-  prepaid?: true; website?: WebsiteCheck;
+  prepaid?: true; website?: WebsiteCheck; malwareFilter?: DnsAnswer["malwareFilter"];
   settlement?: CheckedSettlement; transaction?: Hex; settlementFromBlock?: string;
   error?: { code: string; message: string; retryable: boolean };
 }
@@ -123,7 +123,7 @@ export function createAttestationService(options: {
         const website = await options.observeWebsite(source);
         const current = await read(id);
         if (current.lease?.token !== token) return;
-        await update(current, { stage: "completed", website, lease: undefined, error: undefined });
+        await update(current, { stage: "completed", website, malwareFilter: source.malwareFilter, lease: undefined, error: undefined });
         return;
       }
       if (!job.result) {
@@ -227,7 +227,7 @@ export function createAttestationService(options: {
       const report = job.stage === "completed" && job.settlement ? (receipt ? verificationReport(receipt) : connectionReport({
         id: job.id, kind: job.request.reportType ?? "data", sourceUrl: job.request.targetUrl ?? job.sourceHost,
         completedAt: new Date(job.updatedAt).toISOString(), requestHash: job.quote.requestHash, payment: job.settlement,
-        website: job.website, error: job.error,
+        website: job.website, malwareFilter: job.malwareFilter, error: job.error,
       })) : null;
       return { job: summary(job), report, receipt, paymentResponseHeader };
     },
