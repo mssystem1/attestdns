@@ -1,8 +1,9 @@
 import { isIP } from "node:net";
 import { z } from "zod";
 import type { DnsAnswer, ResolveSource } from "./sourcePolicy.js";
+import { filteredDnsEndpoint } from "../shared/domainProof.js";
 
-export const sourceDnsEndpoint = "https://security.cloudflare-dns.com/dns-query";
+export const sourceDnsEndpoint = filteredDnsEndpoint;
 export class SourceDnsError extends Error {
   constructor(readonly code: "unavailable" | "blocked" | "timeout" | "cancelled") {
     super("Source DNS check " + code + "."); this.name = "SourceDnsError";

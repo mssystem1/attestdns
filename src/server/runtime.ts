@@ -4,6 +4,7 @@ import { readConfiguration } from "./config.js";
 import { SourcePolicy } from "./sourcePolicy.js";
 import { createRedisJournal } from "./journalStore.js";
 import { createPublicProofEngine } from "./publicProofEngine.js";
+import { createDomainVerifier } from "./domainEvidence.js";
 import { createAttestationService } from "./attestationService.js";
 import { createCdpAuthorizationVerifier } from "./cdpAuthorizationVerifier.js";
 import { createBaseSettlement } from "./baseSettlement.js";
@@ -20,7 +21,8 @@ export async function createRuntime(configuration = readConfiguration(), options
   const sourcePolicy = new SourcePolicy();
   const engine = createPublicProofEngine({ credentials: configuration.primus, verifiers: configuration.verifiers, sourcePolicy });
   const inspector = createSourceInspector();
-  const service = createAttestationService({ store, engine, sourcePolicy, inspectSource: inspector, observeWebsite: inspector.observe, payment: configuration.basePayment,
+  const service = createAttestationService({ store, engine, sourcePolicy, inspectSource: inspector, observeWebsite: inspector.observe,
+    verifyDomain: createDomainVerifier(engine, sourcePolicy), payment: configuration.basePayment,
     verifyPayment: createCdpAuthorizationVerifier(configuration.basePayment), settlement: createBaseSettlement(configuration.basePayment) });
   const sessions = createWalletSessions(store, configuration.basePayment.publicOrigin);
   return createApp({ service, sessions, sourcePolicy, ...options, origin: configuration.basePayment.publicOrigin, catalog: {

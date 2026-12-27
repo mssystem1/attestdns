@@ -2,6 +2,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { PrimusCredentials } from "./config.js";
 import { requestedClaims } from "../shared/contracts.js";
+import { domainProofQuery, readDnsProofResponse } from "../shared/domainProof.js";
 import { HttpResponseGuard, sdkResponseChunk } from "./httpResponseGuard.js";
 import { attestationSchema, type PrimusAttestation } from "./primusVerifier.js";
 import { canonicalSourceUrl, SourcePolicy, SourcePolicyError, type PreparedSource } from "./sourcePolicy.js";
@@ -63,7 +64,14 @@ export async function executePublicProofWorker(input: ProofWorkerStart, options:
   const now = options.now ?? Date.now;
   let sdk: PublicPrimusAdapter | undefined;
   let responseFailure: SourcePolicyError | undefined;
-  const guard = new HttpResponseGuard();
+  const claims = requestedClaims(start.request);
+  const dnsQuery = domainProofQuery(start.request.targetUrl!, claims);
+  const guard = new HttpResponseGuard({}, Boolean(dnsQuery));
+  const validate = (body: unknown) => {
+    if (!dnsQuery) return validateSelectedClaimTypes(body, claims);
+    try { readDnsProofResponse(body, dnsQuery); }
+    catch { throw new ProofExecutionError("proof_source_parse_failed"); }
+  };
   try {
     options.onStage?.("initializing");
     sdk = await (options.adapter ?? createPrimusAdapter)();
@@ -88,7 +96,7 @@ export async function executePublicProofWorker(input: ProofWorkerStart, options:
       },
     });
     if (responseFailure) throw responseFailure;
-    const response = guard.finish(body => validateSelectedClaimTypes(body, source.claims));
+    const response = guard.finish(validate);
     const parsed = attestationSchema.safeParse(issued);
     if (!parsed.success) throw new ProofExecutionError("proof_invalid");
     if (!sdk.verify(parsed.data)) throw new ProofExecutionError("proof_signature_invalid");
@@ -100,7 +108,7 @@ export async function executePublicProofWorker(input: ProofWorkerStart, options:
     };
   } catch (error) {
     if (error instanceof ProofExecutionError || error instanceof SourcePolicyError) throw error;
-    try { guard.finish(body => validateSelectedClaimTypes(body, requestedClaims(start.request))); }
+    try { guard.finish(validate); }
     catch (validation) {
       if (validation instanceof ProofExecutionError && ["proof_field_missing", "proof_source_parse_failed"].includes(validation.code)) throw validation;
     }

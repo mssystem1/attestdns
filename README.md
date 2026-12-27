@@ -1,32 +1,33 @@
 # AttestDNS by PULSE x402
 
-AttestDNS turns a public HTTPS source into a report that a buyer or agent can use as evidence. Paste a website or API address, review what will be checked, and pay once in native Base USDC. Read the findings in the app, download the report, or reopen it from the paying wallet's history.
+AttestDNS sells one domain security report. Enter a public domain or HTTPS address to see Cloudflare’s malware and phishing screen, DNSSEC authentication, and the observed HTTPS connection. Primus signs the DNS replies and AttestDNS checks the original proofs with the Base verifier before settling the fee in native USDC.
 
 [Open AttestDNS](https://ai-pulse.tech/attestdns/) · [TermiX Base marketplace](https://www.agent.family/base/x402/cmy4jzsxi2phj1j01nka86j2v) · [OpenAPI](https://www.ai-pulse.tech/attestdns/api/openapi.json) · [Agent buyer guide](docs/AGENT_BUYER.md)
 
 ## What a report contains
 
-| Report | What it answers | Evidence included |
-| --- | --- | --- |
-| **Website connection** | What did AttestDNS observe when it connected to this address? | Exact URL and observation time, certificate validation and details, DNSSEC resolver status, and HTTP outcome such as a redirect or access refusal. AttestDNS records these observations using its direct HTTPS connection. |
-| **Provider data** | What was the API's response for a selected field or requested condition? | Source and observation time, selected findings, and the original Primus zkTLS artifact when the proof verifies. The service checks the proof against the expected source, recipient, fields, signed request context and freshness. |
-
-Every settled purchase creates a report with findings or an explicit unavailable outcome, plus its confirmed Base payment evidence. Reports can be exported as JSON or Markdown. A verified data report also provides the original signed receipt. A report describes what was observable from a particular connection or proof session at a particular time.
+| Finding | Evidence |
+| --- | --- |
+| **Malware and phishing screen** | Primus attests the exact IPv4 and IPv6 replies from Cloudflare’s filtering DNS resolver. The report shows a block, no block reported, or an inconclusive result. |
+| **DNSSEC authentication** | The signed DNS replies carry the resolver’s DNSSEC authentication flags. The report shows whether both lookups authenticated. |
+| **HTTPS and HTTP** | AttestDNS records the observed certificate validity, fingerprint, expiry and HTTP response using its direct pinned connection. |
+| **Optional provider data** | Agents can include selected data from a compatible public JSON API in the same report. Primus signs the selected fields or conditions. |
+| **Payment and export** | Confirmed Base USDC payment, readable findings, evidence JSON, the original Primus proof bundle and wallet-owned history. |
 
 ### Interpret the result
 
 - **Malware and phishing screen.** The existing Cloudflare DNS filter reports whether the hostname was blocked at lookup. A successful report can say the filter returned no block. It cannot identify previously unknown scams. A DNS block during preflight stops the quote.
 - **DNSSEC authentication.** An authenticated reply passed the resolver's signature validation. An unverified reply lacks that assurance. A DNSSEC result describes the DNS answer and gives no verdict about the operator or page content.
-- **Primus proof.** A successful data report shows **Primus proof passed the Base verifier**, the verifier contract, the block used for the check and the signed proof download. The contract call is read-only. The BaseScan payment link shows the USDC transfer. Website connection reports identify their evidence as direct DNS and HTTPS observations. [Primus verifier deployments](https://docs.primuslabs.xyz/enterprise/onchain-interaction/overview/) · [Ethereum call semantics](https://ethereum.github.io/execution-apis/api/methods/eth_call/).
+- **Primus proofs.** The report shows **Primus proofs passed the Base verifier**, the verifier contract, the check blocks and the original proofs. The contract calls are read-only. The BaseScan payment link records the USDC settlement. [Primus verifier deployments](https://docs.primuslabs.xyz/enterprise/onchain-interaction/overview/) · [Ethereum call semantics](https://ethereum.github.io/execution-apis/api/methods/eth_call/).
 
 The DNS filter observation is saved with new reports. Older reports show their recorded DNS and TLS findings. [DNS screening details](docs/DNS.md).
 
 ## Buy a report
 
-1. **Enter the address.** Enter a public website or API URL. Website connection reports accept addresses that pass source policy. The app offers a named data check where it recognizes the supplied endpoint. For an eligible public JSON API, agents can request a specific field or condition through the API.
+1. **Enter the address.** Enter a public domain or HTTPS URL. Source policy screens the address before checkout. Agents can optionally include selected fields from a compatible public JSON API.
 2. **Review the price.** The app shows the exact URL, requested findings, wallet and fee. The live price is **0.01 native USDC on Base per report**. Source policy and data compatibility run before the data quote.
-3. **Pay once.** Use PULSE Wallet & funding to connect or add USDC. The buyer signs an x402 payment authorization and the CDP facilitator pays settlement gas. Any funding swap has its own wallet approval.
-4. **Open the findings.** After Base confirms payment, AttestDNS runs the chosen check and saves the report. Download the findings and available evidence or reopen them from wallet history.
+3. **Authorize once.** Use PULSE Wallet & funding to connect or add USDC. The buyer signs the x402 authorization. CDP settles the fee after the required proofs pass the Base verifier. A failed proof leaves the authorization unsettled.
+4. **Open the findings.** After Base confirms payment, read the complete report, download the evidence or reopen it from wallet history.
 
 ### When a provider refuses, redirects or is busy
 
@@ -34,13 +35,15 @@ A provider can respond over valid TLS and still decline an API request. A reject
 
 | Situation | Recovery action | Buyer choice |
 | --- | --- | --- |
-| Access refused, incompatible content or redirect with no eligible destination | `review_website_report` | Review a separate connection report for the exact address. Choose a provider-authorized API address when data is required. |
+| Access refused, incompatible content or redirect with no eligible destination | `review_website_report` | Review the same domain report without the optional API fields. Choose an authorized API address if you need those fields. |
 | Redirect to a clean path on the same HTTPS origin | `review_redirect` | Review the proposed destination and request a fresh quote there with the same data selection. |
 | Provider throttling, timeout response or service error | `retry_quote` | Request a fresh quote later. A valid provider `Retry-After` is carried in the response and shown to the buyer. |
 
-Both documented Bybit global mainnet hosts returned HTTP 403 from the deployed worker during testing. The connection report can document the refusal. A verified data report requires an endpoint that permits the request and returns compatible data. AttestDNS uses the exact reviewed source. [Bybit integration guide](https://bybit-exchange.github.io/docs/v5/guide) · [Bybit HTTP error codes](https://bybit-exchange.github.io/docs/v5/error).
+Both documented Bybit global mainnet API hosts returned HTTP 403 from the deployed worker during testing. The domain report can record the refusal alongside signed DNS evidence. Optional API data requires an endpoint that permits the request and returns compatible data. [Bybit integration guide](https://bybit-exchange.github.io/docs/v5/guide) · [Bybit HTTP error codes](https://bybit-exchange.github.io/docs/v5/error).
 
 ## Live evidence
+
+The unified DNS service produced and verified both address-family proofs for `x.com` and `cloudflare.com`. Cloudflare reported no threat block for either. Its replies were DNSSEC-authenticated for `cloudflare.com` and unverified for `x.com`. The four original artifacts were verified on Base without buyer payments. [Signed DNS evidence](docs/evidence/primus-domain-dns.json).
 
 A real hosted purchase debited **0.01 USDC**, verified the original Primus signature with the existing Base verifier, and reopened the receipt through wallet-signed history. The buyer's ETH balance and transaction count stayed unchanged. [Hosted purchase evidence](docs/evidence/hosted-base-x402.json) · [Base settlement](https://basescan.org/tx/0x3855fe92945e97291df03959f6eeeb4bd609248ca822a03c2b355deda19abe73).
 
@@ -113,17 +116,18 @@ flowchart TB
     Browser <-->|"Connect, check balances, fund USDC"| Wallet["PULSE Wallet and funding"]
     Agent["Agent or TermiX buyer"] --> API
     API --> Policy["URL, DNS and public IP screening"]
-    Policy --> DNS["DNS and DNSSEC screening"]
+    Policy --> DNS["Cloudflare filtering DNS API"]
     Policy --> Direct["Pinned direct HTTPS client"]
     API <-->|"Quotes, jobs, payment journal, reports"| Store[("Durable store")]
-    API --> CDP["CDP x402 facilitator"]
+    Verify -->|"Required proofs passed"| CDP["CDP x402 facilitator"]
     CDP --> Base["Base native USDC"]
     Base -->|"Transfer and authorization confirmation"| API
-    API -->|"Paid website report"| Direct
-    API -->|"Paid data report"| Worker["Isolated Primus Core 0.3.9 worker"]
+    API -->|"HTTPS observation"| Direct
+    API -->|"DNS evidence and optional API fields"| Worker["Isolated Primus Core 0.3.9 worker"]
     Direct --> Source["Requested public HTTPS origin"]
     Worker --> Relay["Primus ProxyTLS and WASM"]
-    Relay --> Source
+    Relay --> DNS
+    Relay -->|"Optional API fields"| Source
     Worker --> Verify["Proof policy and independent Primus verifier on Base"]
     Verify --> API
     API -->|"Report and wallet history"| Browser
@@ -140,12 +144,13 @@ sequenceDiagram
     participant API as AttestDNS
     participant Store as Durable store
     participant Source as HTTPS source
+    participant DNS as Cloudflare filtering DNS
     participant Pay as CDP and Base
     participant Primus as Primus SDK
     participant Verifier as Base verifier
     Buyer->>API: Submit source and requested report
     API->>API: Screen URL, DNS and public IPs
-    opt Provider data report
+    opt Selected API fields requested
         API->>Source: Pinned GET and JSON compatibility preflight
     end
     alt Source fails quoting
@@ -156,19 +161,21 @@ sequenceDiagram
         Buyer->>API: Same request and signed authorization
         API->>Pay: Verify EIP-3009 authorization
         API->>Store: Atomically claim job and authorization
-        API->>Pay: Settle USDC and confirm the matching Base transfer
-        API->>Store: Save confirmed payment before starting work
-        alt Website connection report
-            API->>Source: Observe DNS, validated TLS and HTTP response
-        else Provider data report
-            API->>Primus: Scoped public request with job binding
-            Primus->>Source: Attested TLS request
-            Primus-->>API: Return original signed proof
-            API->>Verifier: Read-only verification with exact proof
-            Verifier-->>API: Verify result
+        API->>Primus: Prepare and attest the A and AAAA queries
+        Primus->>DNS: Fetch the exact requested DNS replies
+        Primus-->>API: Return the signed DNS proofs
+        API->>Verifier: Check each original proof
+        opt Eligible HTTPS address
+            API->>Source: Observe the certificate and response
         end
-        API->>Store: Save findings or unavailable outcome with evidence
-        API-->>Buyer: Report or job recovery details
+        alt All required proofs verified
+            API->>Pay: Settle USDC and confirm the matching Base transfer
+            API->>Store: Save findings, proofs and confirmed payment
+            API-->>Buyer: One report and private recovery
+        else Proof unavailable
+            API->>Store: Save the failed job
+            API-->>Buyer: Verification stopped before settlement
+        end
     end
 ```
 
@@ -178,7 +185,7 @@ Settlement retries use the same durable job and authorization. A changed source 
 
 Verify Primus's signature and the source, recipient, selectors, conditions, request context and freshness. Reveal and predicate operations run inside the selected attestation flow. Consumers choose the provider and policy they accept. A proof records source data during a session, with the selected SDK mode's documented assumptions.
 
-For each source, AttestDNS checks the original signed request metadata and selected fields before releasing the proof. The existing Base verifier is called without a publication transaction. A website report records the direct TLS, DNS and HTTP observations, while the original Primus artifact provides proof of the selected data claim. [Evidence policy](docs/EVIDENCE.md).
+AttestDNS checks the original signed request and selected fields before releasing the proof bundle. The DNS artifacts attest Cloudflare’s replies. HTTPS observations describe AttestDNS’s direct connection. The Base verifier uses read-only calls. Older reports retain the evidence recorded when purchased. [Evidence policy](docs/EVIDENCE.md).
 
 [Milestone 3](docs/MILESTONES.md#3-safe-https-fetching-for-caller-supplied-urls) covers application URL/IP/DNS screening, credential isolation, source suspension and bounded SDK response processing. The owner approved removing custom pinning of Primus's remote connection and native-MPC/Sandbox infrastructure. [Source and SDK checks](docs/TRANSPORT.md) record that responsibility boundary and the real proof evidence. Standard Primus attestation proceeds without waiting for a custom relay interface.
 
@@ -211,7 +218,7 @@ For each source, AttestDNS checks the original signed request metadata and selec
 
 ## Standalone agent buyer
 
-Agents can purchase through `POST /attestdns/api/verify` or the standard v2 resource at `POST https://attestdns.vercel.app/attestdns/api/marketplace/report`. Send `targetUrl` and the report wallet address as `recipient`. For a connection report add `reportType: "website"`. For a data report use an eligible JSON API address and include `parsePath` or `claims`. Review the live amount, Base network, token and merchant before signing. Retrieve `GET /attestdns/api/jobs/{id}/report` as JSON or with `?format=markdown`. A wallet history session or job recovery capability also grants access to `/jobs/{id}/receipt` when an original Primus proof is available. [Live API contract](https://www.ai-pulse.tech/attestdns/api/openapi.json).
+Agents can purchase through `POST /attestdns/api/verify` or the standard v2 resource at `POST https://attestdns.vercel.app/attestdns/api/marketplace/report`. Send `targetUrl` and the report wallet address as `recipient`. Use the existing `reportType: "website"` parameter for the domain report, or provide `parsePath` or `claims` to include selected data from an eligible API in that report. Retrieve `GET /attestdns/api/jobs/{id}/report` as JSON or Markdown. A wallet history session or job recovery capability also grants access to `/jobs/{id}/receipt` for the proof bundle. [Live API contract](https://www.ai-pulse.tech/attestdns/api/openapi.json).
 
 The discoverable Base agent is `attestdns.agent`, ERC-8004 token **1242402**. The public TermiX x402 service lists the product, merchant and purchase endpoint. [TermiX registration and discovery](docs/TERMIX.md).
 

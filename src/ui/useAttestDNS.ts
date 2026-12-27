@@ -4,9 +4,8 @@ import { verifyRequestSchema, type Catalog, type QuoteRecovery } from "../shared
 import { connectWallet, createWalletPaidFetch, disconnectWallet, getInjectedProvider, wasWalletDisconnected, type WalletConnection } from "../pulse/wallet";
 import { fetchNetworkBalances, switchWalletNetwork } from "../pulse/networks";
 import { accessHeaders, apiBase, ApiRequestError, jsonRequest, reviewRequest, usdc, type Receipt, type Review, type UiJob } from "./api";
-import { dataReports, reportMarkdown, type DataReportId, type VerificationReport } from "../shared/report";
+import { reportMarkdown, type VerificationReport } from "../shared/report";
 
-export type ReportChoice = "website" | DataReportId;
 const recoveryKey = (wallet: string) => "attestdns:recovery:" + wallet.toLowerCase();
 function sourceAddress(input: string) {
   const address = input.trim();
@@ -30,8 +29,7 @@ export function useAttestDNS() {
   const [wallet, setWallet] = useState<WalletConnection | null>(null);
   const [drawer, setDrawer] = useState(false); const [balances, setBalances] = useState<{ native: number; payment: number } | null>(null);
   const [balanceLoading, setBalanceLoading] = useState(false); const [chain, setChain] = useState("");
-  const [url, setUrl] = useState(""); const [choice, setChoice] = useState<ReportChoice>("website");
-  const [redirectedReport, setRedirectedReport] = useState<{ url: string; id: DataReportId } | null>(null);
+  const [url, setUrl] = useState("");
   const [sourceError, setSourceError] = useState<{ message: string; recovery?: QuoteRecovery; retryAt?: number } | null>(null);
   const [catalog, setCatalog] = useState<Catalog | null>(null); const [review, setReview] = useState<Review | null>(null);
   const [busy, setBusy] = useState(""); const [error, setError] = useState("");
@@ -42,9 +40,6 @@ export function useAttestDNS() {
   const epoch = useRef(0); const networkRevision = useRef(0); const actionRunning = useRef(false); const resultRef = useRef<HTMLElement>(null); const drawerFocus = useRef<HTMLElement | null>(null);
   const address = wallet?.address ?? null;
   const source = sourceAddress(url);
-  const redirectedChoice = source?.url.href === redirectedReport?.url ? redirectedReport?.id : undefined;
-  const sourcePreset = dataReports.find(item => redirectedChoice ? item.id === redirectedChoice : item.url === source?.url.href);
-  const preset = sourcePreset?.id === choice ? sourcePreset : undefined;
   const retrySeconds = Math.max(0, Math.ceil(((sourceError?.retryAt ?? clock) - clock) / 1000));
   const available = catalog?.dynamicUrlsAvailable === true && catalog.paymentNetworks.includes("eip155:8453");
   const active = Boolean(job && !["completed", "failed", "cancelled"].includes(job.stage));
@@ -152,17 +147,8 @@ export function useAttestDNS() {
   }, [drawer, wallet?.address, chain]);
   async function connect(method: "okx" | "other") { await action(async () => { const connected = await connectWallet("base", method, { fresh: method === "other" }); setWallet(connected); setDrawer(true); }, "Connecting wallet"); }
   function changeSource(target: string) {
-    setUrl(target); setChoice("website"); setRedirectedReport(null); setSourceError(null); setReview(null);
+    setUrl(target); setSourceError(null); setReview(null);
   }
-  function useRedirectAddress(target: string) {
-    const destination = sourceAddress(target);
-    if (!source || !preset || !destination || destination.url.origin !== source.url.origin) return;
-    setUrl(destination.targetUrl);
-    setRedirectedReport({ url: destination.url.href, id: preset.id });
-    setSourceError(null);
-    setReview(null);
-  }
-  function chooseReport(value: ReportChoice) { setChoice(value); setSourceError(null); setReview(null); }
   async function reviewReport() {
     if (retrySeconds > 0) return;
     if (!source) { setSourceError({ message: "Enter a valid public HTTPS address." }); return; }
@@ -170,8 +156,7 @@ export function useAttestDNS() {
     await action(async () => {
       setSourceError(null); setReview(null);
       const targetUrl = source.targetUrl;
-      const request = verifyRequestSchema.safeParse(preset ? { targetUrl, parsePath: preset.path, recipient: wallet.address }
-        : { targetUrl, reportType: "website", recipient: wallet.address });
+      const request = verifyRequestSchema.safeParse({ targetUrl, reportType: "website", recipient: wallet.address });
       if (!request.success) { setSourceError({ message: "Enter a valid public HTTPS address." }); return; }
       const generation = epoch.current; const network = networkRevision.current;
       try {
@@ -258,7 +243,7 @@ export function useAttestDNS() {
     setReport(null); setReceipt(null); setJob(null); setReview(null); setSourceError(null);
     document.getElementById("report-form-title")?.focus();
   }
-  return { wallet, address, drawer, setDrawer, balances, balanceLoading, chain, url, changeSource, useRedirectAddress, choice, chooseReport, sourceHost: source?.url.hostname, sourcePreset, preset, review,
+  return { wallet, address, drawer, setDrawer, balances, balanceLoading, chain, url, changeSource, sourceHost: source?.url.hostname, review,
     busy, error, setError, sourceError, retrySeconds, job, report, receipt, history, next, historyOpen, clock, resultRef, available, active, enough, downloadReport, newReport,
     refreshBalances, connect, reviewReport, pay, openHistory, resume, cancel, download,
     switchNetwork: () => action(async () => { if (wallet) { await switchWalletNetwork(wallet.provider, "base"); await refreshBalances(); } }, "Switching to Base"),

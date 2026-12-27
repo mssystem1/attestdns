@@ -39,6 +39,8 @@ Review the merchant address through the operator's published configuration or th
 
 The included request example proves a field in the product's public test record. The CLI defaults its receipt recipient to the buyer address; an explicit `recipient` in the request selects a different destination.
 
+Every new purchase also includes the domain’s signed IPv4 and IPv6 DNS replies. Use `reportType: "website"` for the domain report or supply the selected API fields to include them in the same purchase. The buyer checks both original DNS proofs, any requested data proof and the matching Base settlement. The server verifies the required proofs before settling the authorized fee.
+
 ```sh
 npm run buyer -- --env-file .env.buyer --request fixtures/buyer-request.json --journal .pulse/example-buyer.json --spend --output .pulse/example-receipt.json
 ```

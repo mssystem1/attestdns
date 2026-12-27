@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Claim } from "../shared/contracts.js";
+import { domainProofQuery, readDnsProofResponse } from "../shared/domainProof.js";
 import { attestationSchema, type PrimusAttestation } from "./primusVerifier.js";
 
 export interface ExpectedProof {
@@ -78,11 +79,14 @@ export function checkAttestationPolicy(artifact: unknown, expected: ExpectedProo
   const reveals = expected.claims.filter(claim => claim.operation === "reveal");
   if (!data.success || Object.keys(data.data).length !== reveals.length ||
     !reveals.every(claim => Object.hasOwn(data.data, claim.name))) throw new ProofPolicyError("proof_disclosure_mismatch");
+  const dnsQuery = domainProofQuery(expected.sourceUrl, expected.claims);
   const claims: CheckedClaim[] = expected.claims.map(claim => {
     if (claim.operation !== "reveal") return { name: claim.name, operation: claim.operation, assertion: "satisfied" };
     const value = data.data[claim.name]!;
-    // This scalar profile rejects structured values and JSON serialized as a whole-body string.
-    try {
+    if (dnsQuery) {
+      try { readDnsProofResponse(JSON.parse(value), dnsQuery); }
+      catch { throw new ProofPolicyError("proof_disclosure_mismatch"); }
+    } else try {
       const decoded: unknown = JSON.parse(value);
       if (decoded !== null && typeof decoded === "object") throw new ProofPolicyError("proof_disclosure_mismatch");
     } catch (error) { if (error instanceof ProofPolicyError) throw error; }

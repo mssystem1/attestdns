@@ -51,6 +51,8 @@ export const buyerQuoteSchema = z.object({
   id: z.string().regex(/^attq_[a-f0-9]{32}$/), jobId: z.string().regex(/^att_[a-f0-9]{32}$/),
   requestHash: hash, expiresAt: time, protocol: buyerProtocolSchema,
 }).strict();
+const baseProofVerification = z.object({ network: z.literal("eip155:8453"), verifier: walletAddressSchema,
+  blockNumber: z.string().regex(/^(?:0|[1-9]\d{0,29})$/), valid: z.literal(true) }).strict();
 export const buyerReceiptSchema = z.object({
   apiVersion: z.literal(apiVersion), product: z.literal(productName), id: z.string().regex(/^att_[a-f0-9]{32}$/),
   request: verifyRequestSchema, requestHash: hash, proof: attestationSchema,
@@ -58,8 +60,11 @@ export const buyerReceiptSchema = z.object({
     z.object({ name: z.string().max(64), operation: z.literal("reveal"), value: z.string().max(4096) }).strict(),
     z.object({ name: z.string().max(64), operation: z.enum(["equals", "gte"]), assertion: z.literal("satisfied") }).strict(),
   ])).min(1).max(16),
-  verification: z.object({ network: z.literal("eip155:8453"), verifier: walletAddressSchema,
-    blockNumber: z.string().regex(/^(?:0|[1-9]\d{0,29})$/), valid: z.literal(true) }).strict(),
+  verification: baseProofVerification,
+  domain: z.object({
+    dnsProofs: z.array(z.object({ proof: attestationSchema, requestHash: hash, verification: baseProofVerification }).strict()).length(2),
+    website: websiteCheckSchema.optional(), connectionError: z.string().max(1024).optional(),
+  }).strict().optional(),
   observations: z.object({ source: sourceValidationSchema, response: checkedResponseSchema }).strict(),
   payment: z.object({ success: z.literal(true), network: z.literal("eip155:8453"), payer: walletAddressSchema,
     transaction: txHash, amount: z.string().regex(/^[1-9]\d{0,29}$/), blockNumber: z.string().regex(/^\d{1,30}$/) }).strict(),

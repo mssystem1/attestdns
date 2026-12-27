@@ -48,7 +48,7 @@ export const sourceValidationSchema = z.object({
 }).strict().refine(value => value.destinationExpiresAt > value.validatedAt &&
   value.destinationExpiresAt - value.validatedAt <= 30_000 && new Set(value.addressFamilies).size === value.addressFamilies.length);
 export const checkedResponseSchema = z.object({
-  status: z.literal(200), contentType: z.string().max(128).regex(/^application\/(?:json|[a-z0-9!#$&^_.+-]+\+json)$/),
+  status: z.literal(200), contentType: z.string().max(128).regex(/^application\/(?:json|dns-json|[a-z0-9!#$&^_.+-]+\+json)$/),
   wireBytes: z.number().int().positive().max(defaultHttpResponseLimits.maxWireBytes),
   bodyBytes: z.number().int().positive().max(defaultHttpResponseLimits.maxBodyBytes),
 }).strict();

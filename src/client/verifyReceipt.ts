@@ -1,6 +1,7 @@
 import { createPublicClient, decodeEventLog, http, parseAbiItem, type Hex } from "viem";
 import { base } from "viem/chains";
 import { requestedClaims } from "../shared/contracts.js";
+import { dnsRecordTypes, domainProofRequest } from "../shared/domainProof.js";
 import { checkAttestationPolicy, verifySdkSignature } from "../server/proofPolicy.js";
 import { verifyThroughPrimusContract, VerifierError } from "../server/primusVerifier.js";
 import { readVerifierConfiguration } from "../server/verifierConfig.js";
@@ -75,28 +76,42 @@ export async function verifyBuyerReceipt(state: BuyerState, receipt: BuyerReceip
   const [baseVerifier] = readVerifierConfiguration({ ATTESTDNS_VERIFIER_NETWORKS: "base" });
   const configuration = { ...baseVerifier!, rpcUrls };
   const quote = state.quote; const completedAt = Date.parse(receipt.completedAt); const now = options.now ?? Date.now();
+  const source = canonicalSourceUrl(state.request.targetUrl!);
+  const claims = requestedClaims(state.request);
+  const primaryDns = claims.length === 0 ? receipt.domain?.dnsProofs[0] : undefined;
+  const primaryHash = primaryDns?.requestHash ?? quote?.requestHash;
   if (!quote || receipt.id !== quote.jobId || receipt.requestHash !== quote.requestHash ||
     JSON.stringify(receipt.request) !== JSON.stringify(state.request) ||
     !sameAddress(receipt.payment.payer, state.buyer) || receipt.payment.amount !== quote.protocol.accepts[0]!.amount ||
     completedAt < state.createdAt - 60000 || completedAt > now + 60000 ||
     !sameAddress(receipt.verification.verifier, configuration.address) ||
-    receipt.observations.source.requestHash !== quote.requestHash) throw new BuyerError("buyer_receipt_invalid");
-  try {
-    // Archive recovery verifies freshness at the original completion time, not as a new observation.
-    // A new purchase's unpredictable job ID/context and its local start time reject old proofs.
-    const checked = checkAttestationPolicy(receipt.proof, {
-      sourceUrl: canonicalSourceUrl(state.request.targetUrl!).href, method: "GET", recipient: state.request.recipient,
-      claims: requestedClaims(state.request), context: { attestdnsJob: quote.jobId, requestHash: quote.requestHash, sourcePolicyVersion: "attestdns-https-v3" },
+    receipt.observations.source.requestHash !== primaryHash) throw new BuyerError("buyer_receipt_invalid");
+  const checkArtifact = async (proof: BuyerReceipt["proof"], url: string, expectedClaims: typeof claims, hash: string) => {
+    const checked = checkAttestationPolicy(proof, {
+      sourceUrl: url, method: "GET", recipient: state.request.recipient,
+      claims: expectedClaims, context: { attestdnsJob: quote.jobId, requestHash: hash, sourcePolicyVersion: "attestdns-https-v3" },
       algorithmType: "proxytls", notBeforeMs: state.createdAt,
       maxAgeMs: Math.max(300000, quote.protocol.accepts[0]!.maxTimeoutSeconds * 1000), signedHeader: "", signedBody: "",
     }, completedAt);
-    if (JSON.stringify(checked.claims) !== JSON.stringify(receipt.claims) ||
-      !await (options.signature ?? verifySdkSignature)(checked.proof)) throw new BuyerError("buyer_receipt_invalid");
+    if (!await (options.signature ?? verifySdkSignature)(checked.proof)) throw new BuyerError("buyer_receipt_invalid");
     const verification = await (options.contract ?? verifyThroughPrimusContract)(configuration, checked.proof);
     if (verification.valid !== true || verification.network !== "eip155:8453" ||
       !sameAddress(verification.verifier, configuration.address)) throw new BuyerError("buyer_receipt_invalid");
+    return { ...checked, verification };
+  };
+  try {
+    // Verify each original DNS reply against the report domain and the local job binding.
+    const dnsChecks = await Promise.all(receipt.domain?.dnsProofs.map((part, index) => {
+      const query = domainProofRequest(source.hostname, dnsRecordTypes[index]!, state.request.recipient);
+      if (!sameAddress(part.verification.verifier, configuration.address)) throw new BuyerError("buyer_receipt_invalid");
+      return checkArtifact(part.proof, query.targetUrl!, requestedClaims(query), part.requestHash);
+    }) ?? []);
+    const checked = primaryDns ? dnsChecks[0]! : await checkArtifact(receipt.proof, source.href, claims, quote.requestHash);
+    if ((primaryDns && JSON.stringify(checked.proof) !== JSON.stringify(receipt.proof)) ||
+      JSON.stringify(checked.claims) !== JSON.stringify(receipt.claims) ||
+      (receipt.domain?.website && receipt.domain.website.url !== source.href)) throw new BuyerError("buyer_receipt_invalid");
     await (options.payment ?? verifyBuyerPayment)(state, receipt, rpcUrls);
-    return { sdkSignatureValid: true, paymentVerified: true, verification };
+    return { sdkSignatureValid: true, paymentVerified: true, verification: checked.verification };
   } catch (error) {
     if (error instanceof BuyerError) throw error;
     if (error instanceof VerifierError && error.code !== "verifier_proof_rejected") throw new BuyerError("buyer_verifier_unavailable");

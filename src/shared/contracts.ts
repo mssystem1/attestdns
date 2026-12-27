@@ -144,7 +144,7 @@ export const jobSchema = z.object({
   retryable: z.boolean(),
   paymentState: z.enum(["not_requested", "authorized", "settled", "unknown"]).optional(),
   error: z.object({ code: z.string(), message: z.string(), retryable: z.boolean().optional() }).strict().optional(),
-  reportType: z.enum(["website", "data"]).optional(),
+  reportType: z.enum(["website", "data", "domain"]).optional(),
   reportStatus: z.enum(["observed", "verified", "unavailable"]).optional(),
   reportUrl: z.string().optional(),
   pollUrl: z.string().optional(),

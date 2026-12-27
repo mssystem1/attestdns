@@ -42,8 +42,8 @@ export const openApi = {
       responses: { "200": { description: "Current capabilities", ...json({ $ref: "#/components/schemas/Catalog" }) } },
     } },
     "/verify": { post: {
-      operationId: "verify", summary: "Purchase a website or provider data report",
-      description: "Use reportType 'website' with a public HTTPS targetUrl for DNS, TLS and HTTP evidence. For provider data, supply claims or parsePath. The server validates inputs before quoting and confirms Base payment before running the report. Reuse the exact request and idempotency key when authorizing or recovering a purchase.",
+      operationId: "verify", summary: "Purchase a verified domain security report",
+      description: "Use reportType 'website' with a public HTTPS targetUrl for the domain report. To include a selected public JSON API result in the same report, supply claims or parsePath instead. The buyer authorizes the fee before work, and Base settlement runs after the mandatory Primus proofs verify. Reuse the exact request and idempotency key during recovery.",
       parameters: [
         { name: "Idempotency-Key", in: "header", required: true, schema: { type: "string", minLength: 16, maxLength: 128 } },
         { name: "PAYMENT-SIGNATURE", in: "header", required: false, schema: { type: "string" } },
@@ -52,7 +52,7 @@ export const openApi = {
       ],
       requestBody: { required: true, ...json({ $ref: "#/components/schemas/VerifyRequest" }) },
       responses: {
-        "202": { description: "Durable job in progress. Poll with its recovery capability, then fetch the report and any original Primus proof.", headers: { "Retry-After": { schema: { type: "integer", minimum: 1 } } }, ...json({ type: "object", required: ["job", "statusUrl", "recoveryToken"], properties: { job: { $ref: "#/components/schemas/Job" }, statusUrl: { type: "string" }, recoveryToken: { type: "string" } } }) },
+        "202": { description: "Durable job in progress. Poll with its recovery capability, then fetch the report and original Primus proofs.", headers: { "Retry-After": { schema: { type: "integer", minimum: 1 } } }, ...json({ type: "object", required: ["job", "statusUrl", "recoveryToken"], properties: { job: { $ref: "#/components/schemas/Job" }, statusUrl: { type: "string" }, recoveryToken: { type: "string" } } }) },
         "400": failure("Invalid source or claim input"),
         "402": { description: "Reviewed x402 v2 terms. PAYMENT-SIGNATURE authorizes payment.", headers: { "PAYMENT-REQUIRED": { schema: { type: "string" } }, "ATTESTDNS-QUOTE": { schema: { type: "string" } } }, ...json({ type: "object", required: ["x402Version", "accepts", "resource", "quote"], properties: { x402Version: { const: 2 }, resource: { type: "object", required: ["url"], properties: { url: { type: "string", format: "uri" } } }, accepts: { type: "array", minItems: 1, items: { $ref: "#/components/schemas/PaymentOption" } }, quote: { type: "object", required: ["id", "expiresAt", "requestHash"], properties: { id: { type: "string" }, expiresAt: { type: "string", format: "date-time" }, requestHash: { type: "string" } } } } }) },
         "409": failure("Expired, changed or conflicting request"),
@@ -64,14 +64,14 @@ export const openApi = {
     } },
     [marketplaceReportPath]: { post: {
       operationId: "purchaseMarketplaceReport", summary: "AttestDNS Verified Data Reports",
-      description: "Purchase a website connection report or verified data from a public HTTPS JSON API using native Base USDC. Echo accepted.extra in the x402 v2 paid retry. A completed call returns a report and its Primus receipt when one is available. If the job is pending, use the returned job URL and recovery token.",
+      description: "Purchase a domain security report with signed DNS results and live HTTPS observations. Agents may request selected API data in the same report. Echo accepted.extra in the x402 v2 authorized retry. A purchase settles in native Base USDC after Primus verification. Use the returned job URL and recovery token for pending work.",
       tags: ["utilities", "reports", "Primus"],
       requestBody: { required: true, content: { "application/json": {
         schema: { $ref: "#/components/schemas/VerifyRequest" },
         example: { targetUrl: "https://www.githubstatus.com/api/v2/status.json", parsePath: "$.status.description", recipient: "0x1111111111111111111111111111111111111111" },
       } } },
       responses: {
-        "200": { description: "Paid report with findings and evidence, with an original Primus receipt when available" },
+        "200": { description: "Paid domain report and original Primus proof bundle" },
         "202": { description: "Authorization accepted. Poll the returned job URL with the recovery capability." },
         "402": { description: "Exact Base USDC terms with a quote continuation in accepted.extra", headers: { "PAYMENT-REQUIRED": { schema: { type: "string" } } } },
         "422": failure("The source or claim could not be verified. Inspect the failure and any recovery action."),
@@ -101,7 +101,7 @@ export const openApi = {
       responses: { "200": { description: "Findings, source, observation time and payment or source evidence", content: {
         "application/json": { schema: { type: "object", required: ["reportVersion", "kind", "sourceUrl", "observedAt", "status", "summary", "findings", "evidence"],
           properties: { reportVersion: { const: "1.0.0" }, sourceUrl: { type: "string" }, observedAt: { type: "string", format: "date-time" },
-            kind: { enum: ["website", "data"] }, status: { enum: ["verified", "observed", "unavailable"] },
+            kind: { enum: ["domain", "website", "data"] }, status: { enum: ["verified", "observed", "unavailable"] },
             summary: { type: "string" }, findings: { type: "array", items: { type: "object" } },
             evidence: { type: "object", required: ["requestHash", "payment"] } } } },
         "text/markdown": { schema: { type: "string" } },

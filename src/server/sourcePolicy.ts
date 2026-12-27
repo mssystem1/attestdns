@@ -5,6 +5,7 @@ import ipaddr from "ipaddr.js";
 import type { z } from "zod";
 import { requestedClaims, type Claim, type QuoteRecovery, type VerifyRequest } from "../shared/contracts.js";
 import { createSourceDnsResolver, SourceDnsError } from "./dohResolver.js";
+import { dnsResponseMediaType, domainProofQuery } from "../shared/domainProof.js";
 
 export const sourcePolicyVersion = "attestdns-https-v3";
 
@@ -14,6 +15,7 @@ const messages = {
   source_credentials_in_url: "Use a registered source connector for credentials.",
   source_dns_failed: "The source domain could not be resolved safely. Try again later.",
   source_domain_blocked: "The DNS safety resolver returned a blocked address for this hostname. Treat it as a possible malware or phishing warning.",
+  source_domain_required: "Enter a public domain name so the report can include DNS evidence.",
   source_dnssec_failed: "The source requires a valid DNSSEC response from a validating resolver.",
   source_profile_required: "This request requires an approved read-only source profile.",
   source_template_unavailable: "This source template is unavailable.",
@@ -284,7 +286,9 @@ export class SourcePolicy {
       return applicable;
     };
     activeSourceRules();
-    const headers: Record<string, string> = { accept: "application/json", "accept-encoding": "identity" };
+    const claims = Object.freeze(requestedClaims(request).map(claim => Object.freeze({ ...claim })));
+    const headers: Record<string, string> = { accept: domainProofQuery(url.href, claims) ? dnsResponseMediaType : "application/json",
+      "accept-encoding": "identity" };
     for (const [name, value] of Object.entries(profile?.headers ?? {})) {
       const key = name.toLowerCase();
       // Credential headers are inserted exclusively by scoped grants, after owner/source authorization.
@@ -326,7 +330,6 @@ export class SourcePolicy {
     const sourceRules = Object.freeze(applicable.map(item => Object.freeze({
       id: item.id, revision: item.revision, requireDnssec: item.requireDnssec === true,
     })).sort((left, right) => left.id < right.id ? -1 : left.id > right.id ? 1 : 0));
-    const claims = Object.freeze(requestedClaims(request).map(claim => Object.freeze({ ...claim })));
     const binding = {
       policyVersion: sourcePolicyVersion, url: url.href, method: request.method, headers, body, claims,
       recipient: request.recipient.toLowerCase(), verifierNetwork: request.verifierNetwork,

@@ -1,4 +1,5 @@
 import type { WebsiteCheck } from "./contracts.js";
+import { readSignedDnsResponse } from "./domainProof.js";
 
 export const dataReports = [
   { id: "github", title: "GitHub service status", detail: "Record the status message GitHub published.",
@@ -26,7 +27,7 @@ export interface ReportFinding {
 export interface VerificationReport {
   reportVersion: string;
   id: string;
-  kind: "website" | "data";
+  kind: "website" | "data" | "domain";
   title: string;
   sourceUrl: string;
   observedAt: string;
@@ -52,6 +53,11 @@ export interface ReportInput {
   claims: Array<{ name: string; operation: string; value?: string; assertion?: string }>;
   verification: { network: string; verifier: string; blockNumber: string; valid: boolean };
   payment: ReportPayment;
+  domain?: {
+    dnsProofs: Array<{ proof: { request: { url: string }; data: string; timestamp: number }; requestHash: string; verification: ReportInput["verification"] }>;
+    website?: WebsiteCheck;
+    connectionError?: string;
+  };
 }
 
 export function fieldLabel(path: string) {
@@ -64,7 +70,8 @@ export function fieldLabel(path: string) {
 export function verificationReport(receipt: ReportInput): VerificationReport {
   const source = receipt.proof.request as { url?: string } | undefined;
   const sourceUrl = source?.url ?? receipt.request.targetUrl ?? "";
-  const findings = receipt.claims.map(claim => {
+  const dataClaims = receipt.domain && !receipt.request.claims?.length && !receipt.request.parsePath ? [] : receipt.claims;
+  const findings: ReportFinding[] = dataClaims.map(claim => {
     const requested = receipt.request.claims?.find(item => item.name === claim.name);
     const path = requested?.path ?? receipt.request.parsePath ?? "$";
     const preset = dataReports.find(item => item.url === sourceUrl && item.path === path);
@@ -74,7 +81,7 @@ export function verificationReport(receipt: ReportInput): VerificationReport {
       displayed = new Date(Number(claim.value)).toISOString().replace("T", " ").replace("Z", " UTC");
     }
     let result = "The source reported " + JSON.stringify(displayed ?? "") + ".";
-    let outcome: "observed" | "matched" | "met_minimum" = "observed";
+    let outcome: ReportFinding["outcome"] = "observed";
     if (claim.operation === "equals") {
       result = "The source value matches " + JSON.stringify(requested?.value ?? "") + ".";
       outcome = "matched";
@@ -90,6 +97,46 @@ export function verificationReport(receipt: ReportInput): VerificationReport {
     };
   });
   const proofTime = typeof receipt.proof.timestamp === "number" ? new Date(receipt.proof.timestamp) : null;
+  if (receipt.domain) {
+    const lookups = receipt.domain.dnsProofs.map(({ proof }) => readSignedDnsResponse(proof));
+    const blocked = lookups.some(lookup => lookup.blocked);
+    const resolved = lookups.every(lookup => lookup.status === 0) && lookups.some(lookup => lookup.addresses.length);
+    const dnssec = lookups.every(lookup => lookup.status === 0 && lookup.authenticated);
+    const verdict = blocked ? "Cloudflare returned a malware or phishing block."
+      : resolved ? "Cloudflare’s malware and phishing filter returned no block."
+        : "The DNS filter result was inconclusive because the resolver did not return usable address records.";
+    findings.unshift(
+      { key: "threat_screen", label: "Malware and phishing", outcome: blocked || resolved ? "observed" : "unavailable", result: verdict },
+      { key: "dnssec", label: "DNSSEC authentication", outcome: "observed",
+        result: dnssec ? "Authenticated. Cloudflare validated the DNS lookups with DNSSEC."
+          : "Unverified. Cloudflare did not authenticate both DNS lookups with DNSSEC." },
+      ...lookups.map(lookup => ({ key: "dns_" + lookup.type, label: lookup.type === "A" ? "DNS IPv4" : "DNS IPv6",
+        outcome: "observed" as const, result: lookup.addresses.length ? lookup.addresses.join(", ") : "No address returned. DNS code " + lookup.status + "." })),
+    );
+    const { website, connectionError } = receipt.domain;
+    if (website) {
+      findings.push(
+        { key: "https", label: "HTTPS certificate · AttestDNS observation", outcome: "observed",
+          result: "The server presented a valid certificate for " + website.hostname +
+            (website.certificateExpiresAt ? " that expires on " + website.certificateExpiresAt.slice(0, 10) + " (UTC)." : ".") },
+        { key: "http", label: "HTTP response · AttestDNS observation", outcome: "observed",
+          result: websiteResponse(website.status, website.responseType) + " (HTTP " + website.status + ")" +
+            (website.redirectHost ? " to " + website.redirectHost : "") + "." },
+      );
+    } else {
+      findings.push({ key: "https", label: "HTTPS connection · AttestDNS observation", outcome: "unavailable",
+        result: connectionError ?? "The HTTPS connection could not be observed." });
+    }
+    const timestamp = Math.max(...receipt.domain.dnsProofs.map(({ proof }) => proof.timestamp));
+    return {
+      reportVersion: "1.0.0", id: receipt.id, kind: "domain", title: "Domain security report", sourceUrl: receipt.request.targetUrl ?? "",
+      observedAt: new Date(timestamp < 1e12 ? timestamp * 1000 : timestamp).toISOString(), completedAt: receipt.completedAt,
+      status: receipt.verification.valid ? "verified" : "unverified", summary: verdict, findings,
+      evidence: { requestHash: receipt.requestHash, verification: receipt.verification, payment: receipt.payment, website,
+        receiptPath: "/attestdns/api/jobs/" + receipt.id + "/receipt" },
+      scope: "Primus attests the DNS provider’s replies and any selected API data, and the Base verifier checks their signatures. HTTPS and HTTP findings record AttestDNS’s direct observations. A domain can pass these checks and still host a scam.",
+    };
+  }
   return {
     reportVersion: "1.0.0", id: receipt.id, kind: "data", title: receipt.verification.valid ? "Verified data report" : "Data verification report", sourceUrl,
     observedAt: proofTime && Number.isFinite(proofTime.getTime()) ? proofTime.toISOString() : receipt.completedAt,

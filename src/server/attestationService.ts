@@ -1,8 +1,11 @@
 import { randomBytes } from "node:crypto";
+import { isIP } from "node:net";
 import { encodePaymentResponseHeader } from "@x402/core/http";
 import type { Hex } from "viem";
 import { requestedClaims, type VerifyRequest, type WebsiteCheck } from "../shared/contracts.js";
 import { connectionReport, verificationReport } from "../shared/report.js";
+import { readSignedDnsResponse } from "../shared/domainProof.js";
+import type { VerifyDomain } from "./domainEvidence.js";
 import type { InspectSource, ObserveWebsite } from "./sourcePreview.js";
 import { basePaymentChallenge, createBasePaymentQuote, paymentResourceUrl, verifyBasePayment, BasePaymentError, type BasePaymentQuote, type BasePaymentVerification, type VerifyBaseAuthorization } from "./basePayment.js";
 import type { BasePaymentConfiguration } from "./paymentConfig.js";
@@ -20,10 +23,11 @@ export interface AttestationJob {
   createdAt: number; updatedAt: number; payment?: BasePaymentVerification;
   lease?: { token: string; until: number }; result?: VerifiedPublicProof;
   prepaid?: true; website?: WebsiteCheck; malwareFilter?: DnsAnswer["malwareFilter"];
+  domainReport?: true; dnsProofs?: VerifiedPublicProof[]; connectionError?: string;
   settlement?: CheckedSettlement; transaction?: Hex; settlementFromBlock?: string;
   error?: { code: string; message: string; retryable: boolean };
 }
-interface QuoteRecord { quote: BasePaymentQuote; recoveryDigest: string; jobId: string; preflightChecked?: true; prepaid?: true }
+interface QuoteRecord { quote: BasePaymentQuote; recoveryDigest: string; jobId: string; preflightChecked?: true; prepaid?: true; domainReport?: true }
 export class AttestationAccessError extends Error {
   constructor(readonly status = 404) { super("This job is unavailable to the current wallet or recovery token."); this.name = "AttestationAccessError"; }
 }
@@ -37,6 +41,7 @@ export function createAttestationService(options: {
   store: JournalStore; payment: BasePaymentConfiguration; verifyPayment: VerifyBaseAuthorization;
   inspectSource: InspectSource;
   observeWebsite?: ObserveWebsite;
+  verifyDomain?: VerifyDomain;
   settlement: SettlementAdapter; engine: PublicProofEngine; sourcePolicy?: SourcePolicy; now?: () => number;
 }) {
   const { store } = options; const now = options.now ?? Date.now;
@@ -63,7 +68,7 @@ export function createAttestationService(options: {
       updatedAt: new Date(job.updatedAt).toISOString(), retryable: job.stage === "reconciling" || (job.stage !== "completed" && job.stage !== "failed" && job.stage !== "cancelled"),
       paymentState: job.settlement ? "settled" : ["settling", "reconciling"].includes(job.stage) ? "unknown" : "authorized",
       error: job.error, pollUrl: "/attestdns/api/jobs/" + job.id, receiptUrl: "/attestdns/api/jobs/" + job.id + "/receipt",
-      reportUrl: "/attestdns/api/jobs/" + job.id + "/report", reportType: job.request.reportType ?? "data",
+      reportUrl: "/attestdns/api/jobs/" + job.id + "/report", reportType: job.domainReport ? "domain" : job.request.reportType ?? "data",
       reportStatus: job.stage === "completed" ? (job.result ? "verified" : job.website ? "observed" : "unavailable") : undefined };
   }
   function originalReceipt(job: AttestationJob) {
@@ -72,7 +77,9 @@ export function createAttestationService(options: {
       requestHash: job.quote.requestHash, proof: job.result.proof, claims: job.result.claims, verification: job.result.verification,
       observations: { source: job.result.sourceValidation, response: job.result.response }, payment: job.settlement,
       createdAt: new Date(job.createdAt).toISOString(), completedAt: new Date(job.updatedAt).toISOString(),
-      paymentResponseHeader: encodePaymentResponseHeader(job.settlement) };
+      paymentResponseHeader: encodePaymentResponseHeader(job.settlement),
+      ...(job.dnsProofs && { domain: { dnsProofs: job.dnsProofs.map(({ proof, requestHash, verification }) => ({ proof, requestHash, verification })),
+        website: job.website, connectionError: job.connectionError } }) };
   }
   function checkAuthorizationTime(job: AttestationJob) {
     const payload = job.payment?.paymentPayload.payload as { authorization?: { validBefore?: string } } | undefined;
@@ -109,6 +116,49 @@ export function createAttestationService(options: {
     const controller = new AbortController(); controllers.set(id, controller);
     try {
       await store.index(job.owner, job.id, job.createdAt);
+      if (job.domainReport && !job.result) {
+        if (!options.verifyDomain) throw new ProofExecutionError("proof_provider_unavailable");
+        checkAuthorizationTime(job);
+        const proofSignal = AbortSignal.any([controller.signal, AbortSignal.timeout(205_000)]);
+        job = await update(job, { stage: "proving", error: undefined });
+        const execution = { jobId: job.id, verifiedOwner: job.owner, signal: proofSignal,
+          onStage: async (stage: import("./publicProofProtocol.js").PublicProofStage) => {
+            const current = await read(id);
+            if (current.stage === "cancelled" || current.lease?.token !== token) throw new ProofExecutionError("proof_cancelled");
+            job = await update(current, { stage: stage === "verifying" ? "verifying" : "proving" });
+          } };
+        const dnsProofs = await options.verifyDomain(job.sourceHost, job.request.recipient, execution);
+        if (dnsProofs.length !== 2) throw new ProofExecutionError("proof_invalid");
+        const lookups = dnsProofs.map(({ proof }) => readSignedDnsResponse(proof));
+        if (lookups.some(lookup => lookup.hostname !== job.sourceHost) || lookups[0]?.type !== "A" || lookups[1]?.type !== "AAAA") {
+          throw new ProofExecutionError("proof_invalid");
+        }
+        const blocked = lookups.some(lookup => lookup.blocked);
+        let website: WebsiteCheck | undefined;
+        let connectionError: string | undefined;
+        if (blocked) {
+          connectionError = "The signed DNS answer reported a malware or phishing block. The website connection was skipped.";
+          if (requestedClaims(job.request).length) throw new SourcePolicyError("source_domain_blocked");
+        } else if (options.observeWebsite) {
+          try {
+            const prepared = await policy.prepare(job.request, proofSignal);
+            if (prepared.requestHash !== job.quote.requestHash) throw new BasePaymentError("payment_request_changed");
+            website = await options.observeWebsite(prepared);
+          } catch (error) {
+            if (error instanceof BasePaymentError) throw error;
+            connectionError = error instanceof SourcePolicyError || error instanceof ProofExecutionError
+              ? error.message : "The HTTPS connection could not be observed.";
+          }
+        }
+        const result = requestedClaims(job.request).length
+          ? await options.engine.execute(job.request, { ...execution, expectedRequestHash: job.quote.requestHash }) : dnsProofs[0]!;
+        const current = await read(id);
+        if (current.stage === "cancelled" || current.lease?.token !== token) return;
+        checkAuthorizationTime(current);
+        job = await update(current, { result, dnsProofs, website, connectionError, settlementFromBlock: result.verification.blockNumber, stage: "settling" });
+        await settle(job);
+        return;
+      }
       if (job.prepaid && !job.settlement) {
         if (!job.settlementFromBlock) {
           checkAuthorizationTime(job);
@@ -116,7 +166,7 @@ export function createAttestationService(options: {
         }
         job = await settle(job);
       }
-      if (job.request.reportType === "website") {
+      if (job.request.reportType === "website" && !job.domainReport) {
         if (!job.settlement || !options.observeWebsite) throw new SourcePolicyError("source_connection_failed", 503);
         const source = await policy.prepare(job.request, controller.signal);
         if (source.requestHash !== job.quote.requestHash) throw new BasePaymentError("payment_request_changed");
@@ -180,8 +230,10 @@ export function createAttestationService(options: {
           return { status: 202 as const, job: summary(existing), recoveryToken: recovery, run: () => run(existing.id) };
         }
       }
+      if (options.verifyDomain && record && !record.domainReport) throw new BasePaymentError("payment_request_changed");
       if (request.reportType === "website" && !options.observeWebsite) throw new SourcePolicyError("source_connection_failed", 503);
       let source = await policy.prepare(request);
+      if (options.verifyDomain && isIP(source.hostname)) throw new SourcePolicyError("source_domain_required", 400);
       if (record && record.quote.requestHash !== source.requestHash) throw new BasePaymentError("payment_request_changed");
       if (record && input.quoteId && input.quoteId !== record.quote.id) throw new BasePaymentError("payment_quote_invalid");
       if (record && record.quote.expiresAt <= now()) throw new BasePaymentError("payment_quote_expired");
@@ -196,7 +248,8 @@ export function createAttestationService(options: {
         }
       }
       if (!record) {
-        record = { quote: createBasePaymentQuote(options.payment, source, idem, now(), input.marketplace), recoveryDigest: digest(recovery), jobId: "att_" + randomBytes(16).toString("hex"), preflightChecked: true, prepaid: true };
+        record = { quote: createBasePaymentQuote(options.payment, source, idem, now(), input.marketplace), recoveryDigest: digest(recovery), jobId: "att_" + randomBytes(16).toString("hex"),
+          preflightChecked: true, ...(options.verifyDomain ? { domainReport: true } : { prepaid: true }) };
         if (!await store.create(quoteKey(idem), record, 900)) {
           const old = await store.get<QuoteRecord>(quoteKey(idem));
           if (!old || old.recoveryDigest !== record.recoveryDigest || old.quote.requestHash !== source.requestHash || old.quote.resource.url !== resource) throw new AttestationConflictError();
@@ -208,7 +261,7 @@ export function createAttestationService(options: {
       const payment = await verifyBasePayment({ quote: record.quote, source, idempotencyKey: idem, paymentHeader: input.paymentHeader }, options.verifyPayment);
       const job: AttestationJob = { revision: 0, id: record.jobId, stage: "payment_authorized", sourceHost: source.hostname,
         owner: payment.payer, request: structuredClone(request), quote: record.quote, recoveryDigest: digest(recovery),
-        createdAt: now(), updatedAt: now(), payment, prepaid: record.prepaid };
+        createdAt: now(), updatedAt: now(), payment, prepaid: record.prepaid, domainReport: record.domainReport };
       const claimed = await store.claim(key(job.id), job, "authorization:" + payment.authorizationId, retention);
       if (claimed && claimed !== key(job.id)) throw new AttestationConflictError();
       const stored = await read(job.id);

@@ -1,4 +1,5 @@
 import { SourcePolicyError } from "./sourcePolicy.js";
+import { dnsResponseMediaType } from "../shared/domainProof.js";
 
 export interface HttpResponseLimits {
   maxHeaderBytes: number;
@@ -51,7 +52,7 @@ export class HttpResponseGuard {
   private failure?: SourcePolicyError;
   private result?: Readonly<CheckedHttpResponse>;
 
-  constructor(limits: Partial<HttpResponseLimits> = {}) {
+  constructor(limits: Partial<HttpResponseLimits> = {}, private readonly allowDnsJson = false) {
     this.limits = Object.freeze({ ...defaultHttpResponseLimits, ...limits });
     if (Object.values(this.limits).some(value => !Number.isSafeInteger(value) || value < 1 || value > 33_554_432)) {
       throw new Error("Invalid source response limits");
@@ -112,7 +113,8 @@ export class HttpResponseGuard {
     const encoding = fields.get("content-encoding");
     if (encoding && encoding.toLowerCase() !== "identity") this.reject("source_response_encoding");
     const type = (fields.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase();
-    if (!/^application\/(?:json|[a-z0-9!#$&^_.+-]+\+json)$/.test(type)) this.reject("source_response_type");
+    if (!/^application\/(?:json|[a-z0-9!#$&^_.+-]+\+json)$/.test(type) &&
+      !(this.allowDnsJson && type === dnsResponseMediaType)) this.reject("source_response_type");
     this.contentType = type;
     const length = fields.get("content-length");
     const transfer = fields.get("transfer-encoding");

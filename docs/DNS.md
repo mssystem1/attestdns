@@ -38,7 +38,15 @@ Both responses must carry the validating resolver's authenticated-data flag to r
 
 HTTP errors contain the existing request identifier and `paymentState: not_requested`. They disclose no raw resolver diagnostics or sensitive source URL fields. Rejected checks never invoke the quote/proof handler.
 
-For paid connection reports, the job stores when the filtering resolver allowed the lookup. The report shows the malware and phishing screening observation alongside DNSSEC and HTTPS findings. An allowed lookup means this provider returned no block at that time. A successful DNSSEC check authenticates the DNS data and leaves the site's trustworthiness for the buyer to evaluate. Archived reports without saved filter provenance identify that result as unavailable. [How Cloudflare filtering works](https://developers.cloudflare.com/1.1.1.1/setup/) · [What DNSSEC authenticates](https://www.icann.org/resources/pages/dnssec-what-is-it-why-important-2019-03-05-en).
+New domain reports attest Cloudflare's IPv4 and IPv6 DNS replies with Primus and check both proofs against the existing Base verifier before settlement. The worker accepts structured DNS JSON only for the exact pinned resolver API and a bounded, public DNS question. AttestDNS derives the DNSSEC and filtering findings from the signed replies. It records TLS and HTTP findings from its direct connection in the same report. Past connection reports retain the observations recorded at purchase. [How Cloudflare filtering works](https://developers.cloudflare.com/1.1.1.1/setup/) · [Cloudflare DNS JSON contract](https://developers.cloudflare.com/1.1.1.1/encryption/dns-over-https/make-api-requests/dns-json/) · [What DNSSEC authenticates](https://www.icann.org/resources/pages/dnssec-what-is-it-why-important-2019-03-05-en).
+
+## Cloudflare service coverage
+
+| API | Evidence and access |
+| --- | --- |
+| [1.1.1.1 for Families](https://developers.cloudflare.com/1.1.1.1/setup/) | Keyless filtering DNS. Its signed replies support the paid DNS findings. An allowed lookup means Cloudflare returned no block for that hostname at that time. |
+| [URL Scanner](https://developers.cloudflare.com/radar/investigate/url-scanner/) | URL-level malware verdicts, redirects and TLS details from a scan. Account-scoped authentication, asynchronous execution and scan visibility require separate handling. |
+| [Certificate Transparency Monitoring](https://developers.cloudflare.com/ssl/edge-certificates/additional-options/certificate-transparency-monitoring/) | Opt-in alerts for a monitored zone's issued certificates. AttestDNS checks the certificate presented on the live connection. |
 
 ## Reproducible evidence
 

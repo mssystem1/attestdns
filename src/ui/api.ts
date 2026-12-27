@@ -1,13 +1,15 @@
 import { quoteRecoverySchema, type VerifyRequest, type Claim, type QuoteRecovery } from "../shared/contracts";
+import type { ReportInput } from "../shared/report";
 export type { Claim, VerifyRequest };
 export const baseAsset = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 export const apiBase = "/attestdns/api";
 export interface UiJob { id: string; stage: string; sourceHost: string; createdAt: string; updatedAt: string; retryable: boolean;
   paymentState: string; error?: { code: string; message: string }; pollUrl: string; receiptUrl: string;
-  reportType?: "website" | "data"; reportStatus?: "observed" | "verified" | "unavailable" }
+  reportType?: "website" | "data" | "domain"; reportStatus?: "observed" | "verified" | "unavailable" }
 export interface Receipt { id: string; request: VerifyRequest; proof: Record<string, unknown>; claims: Array<{ name: string; operation: string; value?: string; assertion?: string }>;
   verification: { network: string; verifier: string; blockNumber: string; valid: boolean };
-  payment: { transaction: string; amount: string; network: string }; completedAt: string; requestHash: string }
+  payment: { transaction: string; amount: string; network: string }; completedAt: string; requestHash: string;
+  domain?: ReportInput["domain"] }
 export interface Review { request: VerifyRequest; idempotencyKey: string; recoveryToken: string; quoteId: string; expiresAt: number; jobId: string;
   terms: { network: string; asset: string; amount: string; payTo: string }; }
 export const usdc = (atomic: string) => { const value = BigInt(atomic); const fraction = (value % 1_000_000n).toString().padStart(6, "0").replace(/0+$/, ""); return (value / 1_000_000n).toString() + (fraction ? "." + fraction : ""); };

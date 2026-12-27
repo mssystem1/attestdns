@@ -14,7 +14,9 @@ import { createWalletSessions } from "../src/server/walletSession.js";
 import { SourcePolicy, SourcePolicyError } from "../src/server/sourcePolicy.js";
 import { ProofExecutionError } from "../src/server/publicProofProtocol.js";
 import { fixturePaymentConfiguration } from "../src/testing/basePaymentFixture.js";
-import { apiVersion, productName } from "../src/shared/contracts.js";
+import { apiVersion, productName, requestedClaims } from "../src/shared/contracts.js";
+import { domainProofQuery } from "../src/shared/domainProof.js";
+import { createDomainVerifier } from "../src/server/domainEvidence.js";
 import type { PublicProofEngine } from "../src/server/publicProofEngine.js";
 
 const chrome = [process.env.ATTESTDNS_TEST_CHROME, "C:/Program Files/Google/Chrome/Application/chrome.exe", "/usr/bin/google-chrome", "/usr/bin/chromium"].find(value => value && existsSync(value));
@@ -29,19 +31,20 @@ before(async () => {
 });
 after(async () => { if (web) { web.httpServer.closeAllConnections(); await new Promise<void>(resolve => web!.httpServer.close(() => resolve())); } });
 
-async function fixture(context: TestContext, options: { holdProof?: boolean; holdCheckpoint?: boolean; losePaidResponse?: boolean; payment?: bigint; denyData?: boolean } = {}) {
+async function fixture(context: TestContext, options: { holdProof?: boolean; failSecondProof?: boolean; losePaidResponse?: boolean; payment?: bigint } = {}) {
   assert.ok(chrome, "Install Chrome or set ATTESTDNS_TEST_CHROME. No automatic browser download is performed.");
   const account = privateKeyToAccount(generatePrivateKey()); const store = createMemoryJournal();
   const state = { connected: false, decline: false, chain: "0x2105", payment: options.payment ?? 1_000_000n,
     native: options.payment === 0n ? 1_000_000_000_000_000n : 0n, losePaidResponse: options.losePaidResponse ?? false,
     proofs: 0, websiteChecks: 0, settlements: 0, fundingTransactions: 0, lostResponses: 0 };
-  const methods: string[] = []; let releaseProof = () => {}; let releaseCheckpoint = () => {};
+  const methods: string[] = []; let releaseProof = () => {};
   const sourcePolicy = new SourcePolicy({ resolve: async () => ({ addresses: [{ address: "8.8.8.8", family: 4, ttl: 30 }],
     dnssec: "insecure", malwareFilter: "cloudflare" }) });
   const engine: PublicProofEngine = { execute: async (request, execution) => {
-    assert.equal(state.settlements, 1);
+    assert.equal(state.settlements, 0);
     state.proofs++;
-    if (options.holdProof) await new Promise<void>((resolve, reject) => {
+    if (options.failSecondProof && state.proofs === 2) throw new ProofExecutionError("proof_provider_unavailable");
+    if (options.holdProof && state.proofs === 1) await new Promise<void>((resolve, reject) => {
       const abort = () => reject(new ProofExecutionError("proof_cancelled"));
       releaseProof = () => { execution.signal?.removeEventListener("abort", abort); resolve(); };
       execution.signal?.addEventListener("abort", abort, { once: true });
@@ -50,12 +53,18 @@ async function fixture(context: TestContext, options: { holdProof?: boolean; hol
     await execution.onStage?.("verifying", new AbortController().signal);
     // Simulated providers only. Separate funded evidence verifies real Primus/CDP/Base execution.
     const evidence = JSON.parse(readFileSync(new URL("../docs/evidence/primus-public-service.json", import.meta.url), "utf8"));
-    return { ...evidence, proof: { ...evidence.proof, request: { ...evidence.proof.request, url: request.targetUrl }, recipient: request.recipient, data: "{}" },
-      claims: [{ name: "value", operation: "reveal", value: "READY" }] };
+    const query = domainProofQuery(request.targetUrl!, requestedClaims(request));
+    assert.ok(query);
+    const type = query.type === "A" ? 1 : 28;
+    const value = JSON.stringify({ Status: 0, TC: false, AD: false, CD: false, Question: [{ name: query.hostname, type }],
+      Answer: [{ type, data: type === 1 ? "8.8.8.8" : "2606:4700::1111" }] });
+    return { ...evidence, requestHash: execution.expectedRequestHash, proof: { ...evidence.proof,
+      timestamp: Date.now(), request: { ...evidence.proof.request, url: request.targetUrl }, recipient: request.recipient,
+      data: JSON.stringify({ dnsAnswer: value }) }, claims: [{ name: "dnsAnswer", operation: "reveal", value }] };
   } };
   const service = createAttestationService({
     observeWebsite: async source => {
-      assert.equal(state.settlements, 1); state.websiteChecks++;
+      assert.equal(state.settlements, 0); state.websiteChecks++;
       const redirects = source.hostname === "www.okx.com";
       return { url: source.url, hostname: source.hostname, checkedAt: new Date().toISOString(),
         status: redirects ? 302 : source.hostname === "api.bybit.com" ? 403 : 200,
@@ -63,27 +72,22 @@ async function fixture(context: TestContext, options: { holdProof?: boolean; hol
         tlsProtocol: "TLSv1.3", redirectHost: redirects ? source.hostname : undefined };
     },
     inspectSource: async source => {
-      if (options.denyData && source.url.endsWith("/example-data.json")) throw new SourcePolicyError("source_redirect_rejected", 422,
-        { upstreamStatus: 302, recovery: { action: "review_redirect", targetUrl: "https://www.ai-pulse.tech/attestdns/updated-example-data.json" } });
-      if (options.denyData) throw new SourcePolicyError("source_access_unavailable", 422,
-        { upstreamStatus: 403, recovery: { action: "review_website_report" } });
       if (source.hostname === "www.alphabot.app") throw new SourcePolicyError("source_response_type", 422);
       return { checkedAt: new Date().toISOString(), sourceUrl: source.url, verified: false,
         fields: [{ path: "$.status", label: "Status", type: "text", numeric: false }] };
     },
-    store, sourcePolicy, engine, payment: fixturePaymentConfiguration,
+    store, sourcePolicy, engine, verifyDomain: createDomainVerifier(engine, sourcePolicy), payment: fixturePaymentConfiguration,
     verifyPayment: async () => ({ isValid: true, payer: account.address }),
-    settlement: { checkpoint: async () => {
-      if (options.holdCheckpoint) await new Promise<void>(resolve => { releaseCheckpoint = resolve; });
-      return "1233";
-    }, settle: async () => { state.settlements++; return { transaction: "0x" + "a".repeat(64) as `0x${string}` }; },
+    settlement: { checkpoint: async () => "1233", settle: async () => {
+      assert.equal(state.proofs, 2); state.settlements++; return { transaction: "0x" + "a".repeat(64) as `0x${string}` };
+    },
       reconcile: async () => state.settlements ? { success: true, network: "eip155:8453", payer: account.address.toLowerCase(), amount: "10000", transaction: "0x" + "a".repeat(64) as `0x${string}`, blockNumber: "1234" } : null } });
   const app = createApp({ service, sessions: createWalletSessions(store, "https://ai-pulse.tech"), catalog: { apiVersion, product: productName,
     templates: [], paymentNetworks: ["eip155:8453"], verifierNetworks: ["eip155:8453"], operations: ["reveal", "equals", "gte"], dynamicUrlsAvailable: true } });
   const server = app.listen(0, "127.0.0.1"); await once(server, "listening"); const address = server.address(); assert.ok(address && typeof address !== "string");
   const apiOrigin = "http://127.0.0.1:" + address.port;
   const browser = await chromium.launch({ executablePath: chrome, headless: true, args: process.platform === "linux" ? ["--no-sandbox"] : [] });
-  context.after(async () => { releaseProof(); releaseCheckpoint(); await browser.close(); server.closeAllConnections(); server.close(); });
+  context.after(async () => { releaseProof(); await browser.close(); server.closeAllConnections(); server.close(); });
   const page = await browser.newPage({ viewport: { width: 1365, height: 900 }, reducedMotion: "reduce" });
   page.setDefaultTimeout(15000);
   await page.exposeFunction("fixtureWalletRequest", async (input: { method: string; params?: any[] }) => {
@@ -153,14 +157,13 @@ async function fixture(context: TestContext, options: { holdProof?: boolean; hol
   const closeDrawer = () => page.getByRole("button", { name: "Close wallet panel", exact: true }).last().click();
   async function review(website?: string) {
     await page.getByLabel("Website or API address", { exact: true }).fill(website ?? "https://www.ai-pulse.tech/attestdns/example-data.json");
-    if (!website) await page.getByRole("radio", { name: /^PULSE sample data/ }).check();
     await page.getByRole("button", { name: "Review price →", exact: true }).click();
     await page.getByRole("button", { name: state.payment >= 10000n ? "Pay 0.01 USDC & create report →" : "Fund Base USDC →", exact: true }).waitFor();
   }
   return { page, state, methods, connect, closeDrawer, review, releaseProof: () => releaseProof() };
 }
 const pay = (page: Page) => page.getByRole("button", { name: "Pay 0.01 USDC & create report →", exact: true }).click();
-const ready = (page: Page) => page.getByRole("heading", { name: "Verified data report", exact: true }).waitFor({ timeout: 20000 });
+const ready = (page: Page) => page.getByRole("heading", { name: "Domain security report", exact: true }).waitFor({ timeout: 20000 });
 
 test("browser fixture: zero-ETH Base purchase, declined signing, export, reload, history and wallet isolation", async context => {
   const { page, state, methods, connect, closeDrawer, review } = await fixture(context);
@@ -169,118 +172,75 @@ test("browser fixture: zero-ETH Base purchase, declined signing, export, reload,
   assert.equal(state.proofs, 0); assert.equal(state.settlements, 0);
   state.decline = false; await pay(page); await ready(page);
   const proof = page.getByRole("region", { name: "Primus attestation status" });
-  await proof.getByRole("heading", { name: "Primus proof passed the Base verifier", exact: true }).waitFor();
+  await proof.getByRole("heading", { name: "Primus proofs passed the Base verifier", exact: true }).waitFor();
   assert.match((await proof.getByRole("link", { name: /View Primus verifier contract/ }).getAttribute("href")) ?? "",
     /^https:\/\/basescan\.org\/address\/0x[0-9a-f]{40}$/i);
   await page.getByRole("link", { name: /View payment on BaseScan/ }).waitFor();
-  const downloadEvent = page.waitForEvent("download"); await page.getByRole("button", { name: "Download Primus proof" }).click();
+  const downloadEvent = page.waitForEvent("download"); await page.getByRole("button", { name: "Download Primus proofs" }).click();
   const download = await downloadEvent; const file = await download.path(); assert.ok(file);
-  assert.equal(JSON.parse(readFileSync(file, "utf8")).payment.amount, "10000");
+  const receipt = JSON.parse(readFileSync(file, "utf8"));
+  assert.equal(receipt.payment.amount, "10000");
+  assert.equal(receipt.domain.dnsProofs.length, 2);
   const reportDownload = page.waitForEvent("download"); await page.getByRole("button", {name:"Download report",exact:true}).click();
   const reportFile = await (await reportDownload).path(); assert.ok(reportFile); assert.match(readFileSync(reportFile,"utf8"), /## Findings/);
   await page.reload(); await ready(page);
-  assert.equal(state.native, 0n); assert.equal(state.proofs, 1); assert.equal(state.settlements, 1); assert.equal(methods.includes("eth_sendTransaction"), false);
+  assert.equal(state.native, 0n); assert.equal(state.proofs, 2); assert.equal(state.settlements, 1); assert.equal(methods.includes("eth_sendTransaction"), false);
   await page.getByRole("button", { name: "History", exact: true }).click();
   await page.getByRole("button", { name: "Open report", exact: true }).click();
-  await page.getByRole("article", { name: "Verification report", exact: true }).getByText("READY", { exact: true }).waitFor();
+  await page.getByRole("article", { name: "Verification report", exact: true }).getByText("DNSSEC authentication", { exact: true }).waitFor();
   await page.setViewportSize({ width: 360, height: 800 }); assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   mkdirSync(new URL("../.pulse/qualification/", import.meta.url), { recursive: true });
   await page.screenshot({ path: fileURLToPath(new URL("../.pulse/qualification/browser-fixture-mobile.png", import.meta.url)), fullPage: true });
   await page.evaluate(() => (window as any).fixtureAccountChanged("0x" + "3".repeat(40)));
   await page.getByText("No reports in this wallet’s history yet.", { exact: true }).waitFor();
-  assert.equal(await page.getByRole("heading", { name: "Verified data report", exact: true }).count(), 0);
+  assert.equal(await page.getByRole("heading", { name: "Domain security report", exact: true }).count(), 0);
 });
 
-test("browser fixture: report choices follow the entered URL and a paid access refusal reopens from history", async context => {
+test("browser fixture: a refused page still returns a single paid report with verified DNS findings", async context => {
   const { page, state, methods, connect, closeDrawer, review } = await fixture(context);
   await connect(); await closeDrawer();
-  const address = page.getByLabel("Website or API address", { exact: true });
-  const reportTypes = page.locator("form.attest-form").getByRole("radio");
-  await address.fill("www.okx.com");
-  assert.equal(await reportTypes.count(), 0);
-  await address.fill("www.okx.com/api/v5/public/time");
-  await page.getByRole("radio", { name: /^OKX server time/ }).check();
-  assert.equal(await reportTypes.count(), 2);
-  assert.equal(await page.getByRole("combobox").count(), 0);
-  const okxRequest = page.waitForRequest(request => request.url().endsWith("/attestdns/api/verify") && request.method() === "POST");
-  await page.getByRole("button", { name: "Review price →", exact: true }).click();
-  const okxQuoteBody = (await okxRequest).postDataJSON();
-  assert.equal(okxQuoteBody.targetUrl, "https://www.okx.com/api/v5/public/time");
-  assert.equal(okxQuoteBody.parsePath, "$.data[0].ts");
-  await page.getByRole("heading", { name: "Confirm your report", exact: true }).waitFor();
-  await address.fill("api.bybit.com/v5/system/status");
-  assert.equal(await reportTypes.count(), 0);
-  assert.equal(await page.getByRole("button", { name: "Pay 0.01 USDC & create report →", exact: true }).count(), 0);
-  const bybitRequest = page.waitForRequest(request => request.url().endsWith("/attestdns/api/verify") && request.method() === "POST");
+  const request = page.waitForRequest(item => item.url().endsWith("/attestdns/api/verify") && item.method() === "POST");
   await review("api.bybit.com/v5/system/status");
-  await page.getByText("Direct website check · No Primus attestation", { exact: true }).waitFor();
-  const bybitQuoteBody = (await bybitRequest).postDataJSON();
-  assert.equal(bybitQuoteBody.targetUrl, "https://api.bybit.com/v5/system/status");
-  assert.equal(bybitQuoteBody.reportType, "website");
-  assert.equal(bybitQuoteBody.parsePath, undefined);
+  assert.equal((await request).postDataJSON().targetUrl, "https://api.bybit.com/v5/system/status");
+  assert.equal(await page.getByRole("radio").count(), 0);
   assert.equal(state.websiteChecks, 0); assert.equal(state.settlements, 0);
   assert.equal(methods.includes("eth_signTypedData_v4"), false);
-  await pay(page);
-  await page.getByRole("heading", { name: "Website connection report", exact: true }).waitFor();
-  await page.getByText("The server denied access from AttestDNS (HTTP 403).", { exact: true }).first().waitFor();
-  await page.getByRole("heading", { name: "No Primus attestation requested", exact: true }).waitFor();
-  await page.getByText("Cloudflare’s DNS filter did not block this hostname at the time of the lookup.", { exact: true }).waitFor();
-  await page.getByText("Unverified. The resolver did not authenticate the DNS answer with DNSSEC.", { exact: true }).waitFor();
-  assert.equal(await page.getByRole("button", { name: "Download Primus proof" }).count(), 0);
-  assert.equal(state.websiteChecks, 1); assert.equal(state.settlements, 1); assert.equal(state.proofs, 0);
+  await pay(page); await ready(page);
+  await page.getByText("The server denied access from AttestDNS (HTTP 403).", { exact: true }).waitFor();
+  await page.getByText("Unverified. Cloudflare did not authenticate both DNS lookups with DNSSEC.", { exact: true }).waitFor();
+  assert.equal(state.websiteChecks, 1); assert.equal(state.settlements, 1); assert.equal(state.proofs, 2);
   const event = page.waitForEvent("download");
   await page.getByRole("button", { name: "Download evidence JSON", exact: true }).click();
   const path = await (await event).path(); assert.ok(path);
   const report = JSON.parse(readFileSync(path, "utf8"));
   assert.equal(report.evidence.website.status, 403);
   assert.equal(report.evidence.payment.amount, "10000");
-  assert.equal(report.evidence.verification, undefined);
-  assert.equal(report.findings.find((item: { key: string }) => item.key === "dns_filter")?.outcome, "observed");
+  assert.equal(report.evidence.verification.valid, true);
+  assert.equal(report.findings.find((item: { key: string }) => item.key === "threat_screen")?.outcome, "observed");
   await page.reload();
   await page.getByRole("button", { name: "History", exact: true }).click();
   await page.getByRole("button", { name: "Open report", exact: true }).click();
-  await page.getByRole("heading", { name: "Website connection report", exact: true }).waitFor();
+  await ready(page);
   assert.equal(state.settlements, 1);
 });
 
-test("browser fixture: a reviewed redirect keeps the data request and an access denial offers a connection report", async context => {
-  const { page, state, methods, connect, closeDrawer } = await fixture(context, { denyData: true });
-  await connect(); await closeDrawer();
-  const url = "https://www.ai-pulse.tech/attestdns/example-data.json";
-  const destination = "https://www.ai-pulse.tech/attestdns/updated-example-data.json";
-  await page.getByLabel("Website or API address", { exact: true }).fill(url);
-  await page.getByRole("radio", { name: /^PULSE sample data/ }).check();
-  await page.getByRole("button", { name: "Review price →", exact: true }).click();
-  await page.getByRole("button", { name: "Use redirect address", exact: true }).click();
-  assert.equal(await page.locator("#source").inputValue(), destination);
-  assert.equal(await page.getByRole("radio", { name: /^PULSE sample data/ }).isChecked(), true);
-  const denied = page.waitForResponse(response => response.url().endsWith("/attestdns/api/verify") && response.status() === 422);
-  await page.getByRole("button", { name: "Review price →", exact: true }).click();
-  const refusal = await denied;
-  assert.equal(refusal.request().postDataJSON().targetUrl, destination);
-  assert.equal(refusal.request().postDataJSON().parsePath, "$.status");
-  const { error } = await refusal.json();
-  assert.equal(error.paymentState, "not_requested");
-  assert.equal(error.upstreamStatus, 403);
-  assert.equal(await refusal.headerValue("PAYMENT-REQUIRED"), null);
-  await page.getByRole("button", { name: "Choose connection report", exact: true }).click();
-  const request = page.waitForRequest(req => req.url().endsWith("/attestdns/api/verify") && req.method() === "POST");
-  await page.getByRole("button", { name: "Review price →", exact: true }).click();
-  const body = (await request).postDataJSON();
-  assert.equal(body.reportType, "website");
-  assert.equal(body.targetUrl, destination);
-  await page.getByRole("heading", { name: "Confirm your report", exact: true }).waitFor();
-  assert.equal(methods.includes("eth_signTypedData_v4"), false);
+test("browser fixture: if a required DNS proof fails the authorized fee stays unsettled", async context => {
+  const { page, state, methods, connect, closeDrawer, review } = await fixture(context, { failSecondProof: true });
+  await connect(); await closeDrawer(); await review(); await pay(page);
+  await page.getByRole("heading", { name: "Stopped before payment", exact: true }).waitFor();
+  await page.getByText("The attestation provider is unavailable. Try again later.", { exact: true }).waitFor();
+  assert.equal(state.proofs, 2);
   assert.equal(state.settlements, 0);
+  assert.equal(methods.filter(method => method === "eth_signTypedData_v4").length, 1);
 });
 
 test("browser fixture: cancellation before settlement prevents paid work and survives reload", async context => {
-  const { page, state, connect, closeDrawer, review } = await fixture(context, { holdCheckpoint: true });
+  const { page, state, connect, closeDrawer, review } = await fixture(context, { holdProof: true });
   await connect(); await closeDrawer(); await review(); await pay(page);
   await page.getByRole("button", { name: "Cancel before payment", exact: true }).click();
   await page.getByRole("heading", { name: "Cancelled before payment", exact: true }).waitFor();
   await page.reload(); await page.getByRole("heading", { name: "Cancelled before payment", exact: true }).waitFor();
-  assert.equal(state.proofs, 0); assert.equal(state.settlements, 0); assert.equal(state.fundingTransactions, 0);
+  assert.equal(state.proofs, 1); assert.equal(state.settlements, 0); assert.equal(state.fundingTransactions, 0);
 });
 
 test("browser fixture: chain changes invalidate review and preserve the draft for Base return", async context => {
@@ -311,16 +271,16 @@ test("browser fixture: funding keeps the reviewed source and waits for a confirm
   state.payment = 50000n; await page.getByRole("button", { name: "Refresh", exact: true }).click();
   await page.getByText("Ready to pay", { exact: true }).waitFor(); await closeDrawer();
   assert.equal(await page.locator("#source").inputValue(), reviewedSource);
-  await pay(page); await ready(page); assert.equal(state.proofs, 1); assert.equal(state.settlements, 1);
+  await pay(page); await ready(page); assert.equal(state.proofs, 2); assert.equal(state.settlements, 1);
 });
 
 test("browser fixture: a lost paid response recovers the original pending job without another signature", async context => {
   const { page, state, methods, connect, closeDrawer, review, releaseProof } = await fixture(context, { holdProof: true, losePaidResponse: true });
   await connect(); await closeDrawer(); await review(); await pay(page);
-  await page.getByRole("heading", { name: "Reading the provider with Primus", exact: true }).waitFor();
-  await page.reload(); await page.getByRole("heading", { name: "Reading the provider with Primus", exact: true }).waitFor();
+  await page.getByRole("heading", { name: "Collecting signed evidence with Primus", exact: true }).waitFor();
+  await page.reload(); await page.getByRole("heading", { name: "Collecting signed evidence with Primus", exact: true }).waitFor();
   await page.getByRole("button", { name: "Resume / refresh", exact: true }).click();
-  assert.equal(state.proofs, 1); assert.equal(state.settlements, 1); assert.equal(state.lostResponses, 1);
+  assert.equal(state.proofs, 1); assert.equal(state.settlements, 0); assert.equal(state.lostResponses, 1);
   releaseProof(); await ready(page);
   assert.equal(state.settlements, 1); assert.equal(methods.filter(method => method === "eth_signTypedData_v4").length, 1);
 });

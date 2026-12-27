@@ -1,0 +1,188 @@
+{
+  "provider": "Cloudflare filtering DNS over HTTPS",
+  "samples": [
+    {
+      "hostname": "x.com",
+      "proofs": [
+        {
+          "proof": {
+            "recipient": "0x1111111111111111111111111111111111111111",
+            "request": {
+              "url": "https://security.cloudflare-dns.com/dns-query?name=x.com&type=A&cd=0&do=1",
+              "header": "",
+              "method": "GET",
+              "body": ""
+            },
+            "reponseResolve": [
+              {
+                "keyName": "dnsAnswer",
+                "parseType": "",
+                "parsePath": "$"
+              }
+            ],
+            "data": "{\"dnsAnswer\":\"{\\\"Status\\\":0,\\\"TC\\\":false,\\\"RD\\\":true,\\\"RA\\\":true,\\\"AD\\\":false,\\\"CD\\\":false,\\\"Question\\\":[{\\\"name\\\":\\\"x.com\\\",\\\"type\\\":1}],\\\"Answer\\\":[{\\\"name\\\":\\\"x.com\\\",\\\"type\\\":1,\\\"TTL\\\":300,\\\"data\\\":\\\"162.159.140.229\\\"}]}\"}",
+            "attConditions": "[{\"op\":\"REVEAL_STRING\",\"field\":\"$\",\"reveal_id\":\"dnsAnswer\"}]",
+            "timestamp": 1798353357081,
+            "additionParams": "{\"attestdnsJob\":\"att_28ad5223ac8aeb742de30e461d20d917\",\"algorithmType\":\"proxytls\",\"sourcePolicyVersion\":\"attestdns-https-v3\",\"requestHash\":\"b4d3fcbfa56e0d9c009fcaad019b1f174cb46f0396d05ce2b9b3fe46baaaca42\"}",
+            "attestors": [
+              {
+                "attestorAddr": "0x5ed3176045f68617b0958a61ac1868875c98c14d",
+                "url": "https://primuslabs.xyz"
+              }
+            ],
+            "signatures": [
+              "0xdf110d35693ee5f63bac4513884ff33df8bd22652e6d530cc46514a8afc7b96171956e6f6f626a209776856f4538008205097b5ef51efcf29a245b4c11a132f21c"
+            ]
+          },
+          "verification": {
+            "network": "eip155:8453",
+            "verifier": "0xCE7cefB3B5A7eB44B59F60327A53c9Ce53B0afdE",
+            "blockNumber": "75814920",
+            "valid": true
+          },
+          "response": {
+            "status": 200,
+            "contentType": "application/dns-json",
+            "wireBytes": 428,
+            "bodyBytes": 176
+          }
+        },
+        {
+          "proof": {
+            "recipient": "0x1111111111111111111111111111111111111111",
+            "request": {
+              "url": "https://security.cloudflare-dns.com/dns-query?name=x.com&type=AAAA&cd=0&do=1",
+              "header": "",
+              "method": "GET",
+              "body": ""
+            },
+            "reponseResolve": [
+              {
+                "keyName": "dnsAnswer",
+                "parseType": "",
+                "parsePath": "$"
+              }
+            ],
+            "data": "{\"dnsAnswer\":\"{\\\"Status\\\":0,\\\"TC\\\":false,\\\"RD\\\":true,\\\"RA\\\":true,\\\"AD\\\":false,\\\"CD\\\":false,\\\"Question\\\":[{\\\"name\\\":\\\"x.com\\\",\\\"type\\\":28}],\\\"Authority\\\":[{\\\"name\\\":\\\"x.com\\\",\\\"type\\\":6,\\\"TTL\\\":300,\\\"data\\\":\\\"a.u10.twtrdns.net. noc.twitter.com. 2023121201 3600 600 604800 300\\\"}]}\"}",
+            "attConditions": "[{\"op\":\"REVEAL_STRING\",\"field\":\"$\",\"reveal_id\":\"dnsAnswer\"}]",
+            "timestamp": 1798353383882,
+            "additionParams": "{\"attestdnsJob\":\"att_28ad5223ac8aeb742de30e461d20d917\",\"algorithmType\":\"proxytls\",\"sourcePolicyVersion\":\"attestdns-https-v3\",\"requestHash\":\"90d17df4306c28848350df58ea3b0f007df15a382b8d37cf631f59da6f913236\"}",
+            "attestors": [
+              {
+                "attestorAddr": "0x5ed3176045f68617b0958a61ac1868875c98c14d",
+                "url": "https://primuslabs.xyz"
+              }
+            ],
+            "signatures": [
+              "0x0337bfcf068676a0bcca2945fa796c9f5d87b3bc579e470a7d07fd8180ee5f1c3a7b9c3a1ac6ef844e5edf897de5e2ad138df130b96537492f4a0a2d39e8247f1c"
+            ]
+          },
+          "verification": {
+            "network": "eip155:8453",
+            "verifier": "0xCE7cefB3B5A7eB44B59F60327A53c9Ce53B0afdE",
+            "blockNumber": "75815055",
+            "valid": true
+          },
+          "response": {
+            "status": 200,
+            "contentType": "application/dns-json",
+            "wireBytes": 483,
+            "bodyBytes": 231
+          }
+        }
+      ]
+    },
+    {
+      "hostname": "cloudflare.com",
+      "proofs": [
+        {
+          "proof": {
+            "recipient": "0x1111111111111111111111111111111111111111",
+            "request": {
+              "url": "https://security.cloudflare-dns.com/dns-query?name=cloudflare.com&type=A&cd=0&do=1",
+              "header": "",
+              "method": "GET",
+              "body": ""
+            },
+            "reponseResolve": [
+              {
+                "keyName": "dnsAnswer",
+                "parseType": "",
+                "parsePath": "$"
+              }
+            ],
+            "data": "{\"dnsAnswer\":\"{\\\"Status\\\":0,\\\"TC\\\":false,\\\"RD\\\":true,\\\"RA\\\":true,\\\"AD\\\":true,\\\"CD\\\":false,\\\"Question\\\":[{\\\"name\\\":\\\"cloudflare.com\\\",\\\"type\\\":1}],\\\"Answer\\\":[{\\\"name\\\":\\\"cloudflare.com\\\",\\\"type\\\":1,\\\"TTL\\\":79,\\\"data\\\":\\\"104.16.132.229\\\"},{\\\"name\\\":\\\"cloudflare.com\\\",\\\"type\\\":1,\\\"TTL\\\":79,\\\"data\\\":\\\"104.16.133.229\\\"},{\\\"name\\\":\\\"cloudflare.com\\\",\\\"type\\\":46,\\\"TTL\\\":79,\\\"data\\\":\\\"A 13 2 300 1798443122 1798263122 34505 cloudflare.com. 65OFdBshOu9NnwpFc3H2a4vFdlD4/IlbGMThxW/8o3udPHN9QFoMn3AlSPsauXoW8KKO5VkaatdH23WwL/57hA==\\\"}]}\"}",
+            "attConditions": "[{\"op\":\"REVEAL_STRING\",\"field\":\"$\",\"reveal_id\":\"dnsAnswer\"}]",
+            "timestamp": 1798353351704,
+            "additionParams": "{\"attestdnsJob\":\"att_ec3b43a59ec3ad7c09998f131d8aabaa\",\"algorithmType\":\"proxytls\",\"sourcePolicyVersion\":\"attestdns-https-v3\",\"requestHash\":\"a036c653a2b20215d24834f2be497f005ee0b32068e4634c5e78fdeff3419c44\"}",
+            "attestors": [
+              {
+                "attestorAddr": "0x5ed3176045f68617b0958a61ac1868875c98c14d",
+                "url": "https://primuslabs.xyz"
+              }
+            ],
+            "signatures": [
+              "0x0400f4f94ef7180a98730b272d3a511f19023a771badc8c3b691be55761814c80b6b766e8825011d58fac8e11125175f8cc3a3691c6adf72fceb90aafcfb98cc1b"
+            ]
+          },
+          "verification": {
+            "network": "eip155:8453",
+            "verifier": "0xCE7cefB3B5A7eB44B59F60327A53c9Ce53B0afdE",
+            "blockNumber": "75814897",
+            "valid": true
+          },
+          "response": {
+            "status": 200,
+            "contentType": "application/dns-json",
+            "wireBytes": 709,
+            "bodyBytes": 457
+          }
+        },
+        {
+          "proof": {
+            "recipient": "0x1111111111111111111111111111111111111111",
+            "request": {
+              "url": "https://security.cloudflare-dns.com/dns-query?name=cloudflare.com&type=AAAA&cd=0&do=1",
+              "header": "",
+              "method": "GET",
+              "body": ""
+            },
+            "reponseResolve": [
+              {
+                "keyName": "dnsAnswer",
+                "parseType": "",
+                "parsePath": "$"
+              }
+            ],
+            "data": "{\"dnsAnswer\":\"{\\\"Status\\\":0,\\\"TC\\\":false,\\\"RD\\\":true,\\\"RA\\\":true,\\\"AD\\\":true,\\\"CD\\\":false,\\\"Question\\\":[{\\\"name\\\":\\\"cloudflare.com\\\",\\\"type\\\":28}],\\\"Answer\\\":[{\\\"name\\\":\\\"cloudflare.com\\\",\\\"type\\\":28,\\\"TTL\\\":300,\\\"data\\\":\\\"2606:4700::6810:84e5\\\"},{\\\"name\\\":\\\"cloudflare.com\\\",\\\"type\\\":28,\\\"TTL\\\":300,\\\"data\\\":\\\"2606:4700::6810:85e5\\\"},{\\\"name\\\":\\\"cloudflare.com\\\",\\\"type\\\":46,\\\"TTL\\\":300,\\\"data\\\":\\\"AAAA 13 2 300 1798443370 1798263370 34505 cloudflare.com. 1c4EEn+nzC89TWgiFozWYAbWqgxvPcxGraGCIvzG1ok9yT/tDpgsGkmMti8JRmBiKGr9vxhz+rQz/HVy+8eetw==\\\"}]}\"}",
+            "attConditions": "[{\"op\":\"REVEAL_STRING\",\"field\":\"$\",\"reveal_id\":\"dnsAnswer\"}]",
+            "timestamp": 1798353383960,
+            "additionParams": "{\"attestdnsJob\":\"att_ec3b43a59ec3ad7c09998f131d8aabaa\",\"algorithmType\":\"proxytls\",\"sourcePolicyVersion\":\"attestdns-https-v3\",\"requestHash\":\"a48a5a2f51068bfde54c7e97b9602536b68131a9879f4a95540b19f10b6fcfe9\"}",
+            "attestors": [
+              {
+                "attestorAddr": "0x5ed3176045f68617b0958a61ac1868875c98c14d",
+                "url": "https://primuslabs.xyz"
+              }
+            ],
+            "signatures": [
+              "0x4e27c375e83359b47c2b166a365e47832a80c95d92df31283ebd64433fb190057f58689db79eda4309211fba436b5b802df5f9b943f20b08099004d54fa7eec41c"
+            ]
+          },
+          "verification": {
+            "network": "eip155:8453",
+            "verifier": "0xCE7cefB3B5A7eB44B59F60327A53c9Ce53B0afdE",
+            "blockNumber": "75815053",
+            "valid": true
+          },
+          "response": {
+            "status": 200,
+            "contentType": "application/dns-json",
+            "wireBytes": 730,
+            "bodyBytes": 478
+          }
+        }
+      ]
+    }
+  ],
+  "settlements": 0
+}
