@@ -36,7 +36,7 @@ A count at the top groups findings by status. Each row explains its result. **Ho
 
 1. Enter a public hostname or full HTTPS URL. Source policy checks the URL and DNS destination before offering a quote. A filtering block at this stage stops checkout.
 2. Review the address and price. Connect or fund a Base wallet through PULSE **Wallet & funding**. The x402 payment authorization is a wallet signature. A funding swap is its own wallet action.
-3. Wait for AttestDNS to obtain and verify the required Primus proofs. When the proofs pass, the CDP facilitator settles native USDC and pays the settlement gas. A proof failure leaves the fee unsettled.
+3. Wait for AttestDNS to obtain and verify the required Primus proofs. If a proof worker is busy, the existing job shows a waiting status and keeps its original authorization within the authorized time window. When the proofs pass, the CDP facilitator settles native USDC and pays the settlement gas. A proof failure leaves the fee unsettled.
 4. Open the completed report and download the original proofs. A returning browser tab can reopen the saved report. **History** gives wallet-owned access to earlier reports. The **Checked** time belongs to the original observation. **New report** starts a fresh quote.
 
 An HTTPS refusal can be a finding in a completed report. When an agent requests specific API fields, preflight can return a recovery action before requesting payment. `review_website_report` means retry the verified domain report without the optional fields. `review_redirect` identifies an eligible same-origin destination for a new quote. `retry_quote` can include the provider's retry window. [Agent recovery guide](docs/AGENT_BUYER.md).

@@ -9,6 +9,7 @@ export const proofExecutionErrors = {
   proof_source_flow_required: ["This source or operation requires its registered attestation flow.", 422, false],
   proof_request_changed: ["The source request no longer matches the reviewed terms. Request a new quote.", 409, false],
   proof_busy: ["Attestation capacity is busy. Try again shortly.", 429, true],
+  proof_quota_exhausted: ["Primus proof quota is exhausted. Your payment was not settled.", 503, false],
   proof_cancelled: ["Attestation was cancelled.", 499, false],
   proof_timeout: ["The attestation deadline was exceeded.", 504, true],
   proof_provider_unavailable: ["The attestation provider is unavailable. Try again later.", 503, true],
@@ -39,7 +40,7 @@ export class ProofExecutionError extends Error {
 export const proofJobIdSchema = z.string().regex(/^att_[a-f0-9]{32}$/);
 export const proofRequestHashSchema = z.string().regex(/^[a-f0-9]{64}$/);
 export const proofWorkerStageSchema = z.enum(["initializing", "source_validation", "proving"]);
-export type PublicProofStage = z.infer<typeof proofWorkerStageSchema> | "verifying";
+export type PublicProofStage = z.infer<typeof proofWorkerStageSchema> | "verifying" | "waiting_for_capacity";
 const millis = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 export const sourceValidationSchema = z.object({
   policyVersion: z.literal(sourcePolicyVersion), requestHash: proofRequestHashSchema,

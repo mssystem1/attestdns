@@ -1,3 +1,4 @@
+import { setTimeout as wait } from "node:timers/promises";
 import { verifyRequestSchema, walletAddressSchema, type VerifyRequest } from "../shared/contracts.js";
 import { readPrimusCredentials, type PrimusCredentials } from "./config.js";
 import { checkAttestationPolicy, ProofPolicyError, verifySdkSignature } from "./proofPolicy.js";
@@ -14,6 +15,7 @@ export interface PublicProofExecution {
   expectedRequestHash: string;
   /** Trusted server identity, independent of the untrusted receipt recipient. */
   verifiedOwner?: string;
+  waitForCapacity?: boolean;
   signal?: AbortSignal;
   onStage?: (stage: PublicProofStage, signal: AbortSignal) => void | Promise<void>;
 }
@@ -35,6 +37,22 @@ async function abortable<T>(operation: Promise<T>, signal: AbortSignal): Promise
       signal.addEventListener("abort", abort, { once: true });
     })]);
   } finally { if (abort) signal.removeEventListener("abort", abort); }
+}
+
+const capacityPollMs = 250;
+
+export async function prepareProofSource(policy: SourcePolicy, request: VerifyRequest, signal: AbortSignal,
+  owner: string | undefined, onWaiting: () => void | Promise<void>) {
+  let notified = false;
+  while (true) {
+    signal.throwIfAborted();
+    try { return await policy.prepare(request, signal, { verifiedOwner: owner }); }
+    catch (error) {
+      if (!(error instanceof SourcePolicyError) || error.code !== "source_busy") throw error;
+    }
+    if (!notified) { await onWaiting(); notified = true; }
+    await wait(capacityPollMs, undefined, { signal });
+  }
 }
 
 /** Reusable server service. Payment/job orchestration must claim a job before calling execute. */
@@ -69,11 +87,11 @@ export function createPublicProofEngine(options: {
   let active = 0;
   const activeSources = new Map<string, number>();
   const activeOwners = new Map<string, number>();
-  const acquire = (source: string, owner?: string) => {
+  const tryAcquire = (source: string, owner?: string) => {
     const sourceCount = activeSources.get(source) ?? 0;
     const ownerCount = owner ? activeOwners.get(owner) ?? 0 : 0;
     if (active >= limits.global || sourceCount >= limits.source || (owner && ownerCount >= limits.owner)) {
-      throw new ProofExecutionError("proof_busy");
+      return;
     }
     active++;
     activeSources.set(source, sourceCount + 1);
@@ -105,20 +123,32 @@ export function createPublicProofEngine(options: {
         (!request.verifierNetwork || request.verifierNetwork === config.caip2));
       if (!verifier) throw new ProofExecutionError("proof_verifier_unavailable");
       const owner = execution.verifiedOwner?.toLowerCase();
-      const release = acquire(origin, owner);
       const controller = new AbortController();
       const cancel = () => controller.abort(new ProofExecutionError("proof_cancelled"));
       execution.signal?.addEventListener("abort", cancel, { once: true });
       const timer = setTimeout(() => controller.abort(new ProofExecutionError("proof_timeout")), limits.timeoutMs);
-      const startedAt = now();
+      let release: (() => void) | undefined;
       const emit = async (stage: PublicProofStage) => {
         controller.signal.throwIfAborted();
         await abortable(Promise.resolve().then(() => execution.onStage?.(stage, controller.signal)), controller.signal);
       };
+      const prepare = () => execution.waitForCapacity
+        ? prepareProofSource(sourcePolicy, request, controller.signal, owner, () => emit("waiting_for_capacity"))
+        : sourcePolicy.prepare(request, controller.signal, { verifiedOwner: owner });
       try {
         if (execution.signal?.aborted) cancel();
+        controller.signal.throwIfAborted();
+        release = tryAcquire(origin, owner);
+        if (!release) {
+          if (!execution.waitForCapacity) throw new ProofExecutionError("proof_busy");
+          await emit("waiting_for_capacity");
+          while (!(release = tryAcquire(origin, owner))) {
+            await wait(capacityPollMs, undefined, { signal: controller.signal });
+          }
+        }
+        const startedAt = now();
         await emit("source_validation");
-        const source = await sourcePolicy.prepare(request, controller.signal, { verifiedOwner: owner });
+        const source = await prepare();
         if (source.requestHash !== execution.expectedRequestHash) throw new ProofExecutionError("proof_request_changed");
         if (source.destinationExpiresAt <= now()) throw new SourcePolicyError("source_dns_failed", 502);
         let approvedSource: PreparedSource | undefined;
@@ -126,10 +156,11 @@ export function createPublicProofEngine(options: {
           jobId: execution.jobId, requestHash: source.requestHash, request,
           sdkTimeoutMs: 90_000, ecdsaCipher,
         }, { signal: controller.signal, onStage: emit, approveSource: async () => {
-          const fresh = await sourcePolicy.prepare(request, controller.signal, { verifiedOwner: owner });
+          const fresh = await prepare();
           if (fresh.requestHash !== execution.expectedRequestHash) throw new ProofExecutionError("proof_request_changed");
           if (fresh.destinationExpiresAt <= now()) throw new SourcePolicyError("source_dns_failed", 502);
           approvedSource = fresh;
+          if (execution.waitForCapacity) await emit("source_validation");
           return fresh;
         } }));
         if (!result.success) throw new ProofExecutionError("proof_worker_protocol");
@@ -169,7 +200,7 @@ export function createPublicProofEngine(options: {
         clearTimeout(timer);
         execution.signal?.removeEventListener("abort", cancel);
         if (!controller.signal.aborted) controller.abort(new ProofExecutionError("proof_cancelled"));
-        release();
+        release?.();
       }
     },
   };

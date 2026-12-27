@@ -82,10 +82,12 @@ export function createAttestationService(options: {
         website: job.website, connectionError: job.connectionError } }) };
   }
   function checkAuthorizationTime(job: AttestationJob) {
+    const checkedAt = now();
     const payload = job.payment?.paymentPayload.payload as { authorization?: { validBefore?: string } } | undefined;
-    if (!payload?.authorization?.validBefore || BigInt(payload.authorization.validBefore) <= BigInt(Math.floor(now() / 1000))) {
+    if (!payload?.authorization?.validBefore || BigInt(payload.authorization.validBefore) <= BigInt(Math.floor(checkedAt / 1000))) {
       throw new BasePaymentError("payment_authorization_expired");
     }
+    return Number(payload.authorization.validBefore) * 1000 - checkedAt;
   }
   async function settle(job: AttestationJob) {
     const payment = job.payment;
@@ -118,14 +120,17 @@ export function createAttestationService(options: {
       await store.index(job.owner, job.id, job.createdAt);
       if (job.domainReport && !job.result) {
         if (!options.verifyDomain) throw new ProofExecutionError("proof_provider_unavailable");
-        checkAuthorizationTime(job);
-        const proofSignal = AbortSignal.any([controller.signal, AbortSignal.timeout(205_000)]);
+        const remainingAuthorizationMs = checkAuthorizationTime(job);
+        const proofSignal = AbortSignal.any([controller.signal,
+          AbortSignal.timeout(Math.max(1, Math.floor(Math.min(205_000, remainingAuthorizationMs))))]);
         job = await update(job, { stage: "proving", error: undefined });
-        const execution = { jobId: job.id, verifiedOwner: job.owner, signal: proofSignal,
+        const execution = { jobId: job.id, verifiedOwner: job.owner, signal: proofSignal, waitForCapacity: true,
           onStage: async (stage: import("./publicProofProtocol.js").PublicProofStage) => {
             const current = await read(id);
             if (current.stage === "cancelled" || current.lease?.token !== token) throw new ProofExecutionError("proof_cancelled");
-            job = await update(current, { stage: stage === "verifying" ? "verifying" : "proving" });
+            job = await update(current, { stage: stage === "verifying" ? "verifying" : "proving",
+              error: stage === "waiting_for_capacity" ? { code: "proof_waiting_for_capacity",
+                message: "Waiting for a proof worker. Your authorization stays with this report.", retryable: true } : undefined });
           } };
         const dnsProofs = await options.verifyDomain(job.sourceHost, job.request.recipient, execution);
         if (dnsProofs.length !== 2) throw new ProofExecutionError("proof_invalid");

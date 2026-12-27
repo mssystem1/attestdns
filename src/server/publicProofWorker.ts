@@ -114,6 +114,7 @@ export async function executePublicProofWorker(input: ProofWorkerStart, options:
     }
     if (error && typeof error === "object" && "code" in error) {
       const codes = { "00002": "proof_timeout", "00004": "proof_cancelled", "00104": "proof_claim_unsatisfied",
+        "-1002003": "proof_quota_exhausted", "-1002005": "proof_quota_exhausted",
         "30003": "proof_source_parse_failed", "30004": "proof_source_parse_failed", "30005": "proof_source_parse_failed",
         "30006": "proof_field_missing", "40002": "proof_source_tls_failed" } as const;
       if (typeof error.code === "string" && Object.hasOwn(codes, error.code)) {

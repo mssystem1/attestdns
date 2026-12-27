@@ -158,6 +158,50 @@ test("execution limits cover verified owners and sources through the whole worke
   await assert.rejects(engine.execute(primary, { ...execution(), expectedRequestHash: hash, verifiedOwner: owner }), code("proof_provider_unavailable"));
 });
 
+test("paid proofs wait for a busy source, resume on release, and can cancel while waiting", async () => {
+  const sourcePolicy = new SourcePolicy({ resolve: async () => publicAnswer() });
+  const input = request();
+  const expectedRequestHash = (await sourcePolicy.prepare(input)).requestHash;
+  const context = { ...execution(), expectedRequestHash, waitForCapacity: true };
+  const activeCancellation = new AbortController();
+  const waitingCancellation = new AbortController();
+  let workerCalls = 0;
+  let started!: () => void;
+  const ready = new Promise<void>(resolve => { started = resolve; });
+  const engine = createPublicProofEngine({ credentials, verifiers: [configuration], sourcePolicy,
+    worker: async (_input, execution) => {
+      if (++workerCalls > 1) throw new ProofExecutionError("proof_provider_unavailable");
+      started();
+      await new Promise<void>((_resolve, reject) => execution!.signal!.addEventListener("abort",
+        () => reject(execution!.signal!.reason), { once: true }));
+      return result();
+    },
+  });
+  const active = assert.rejects(engine.execute(input, { ...context, signal: activeCancellation.signal }), code("proof_cancelled"));
+  await ready;
+
+  let markCancelledWaiting!: () => void;
+  const cancelledWaiting = new Promise<void>(resolve => { markCancelledWaiting = resolve; });
+  const cancelled = assert.rejects(engine.execute(input, { ...context, signal: waitingCancellation.signal, onStage: stage => {
+    if (stage === "waiting_for_capacity") markCancelledWaiting();
+  } }), code("proof_cancelled"));
+  await cancelledWaiting;
+  waitingCancellation.abort();
+  await cancelled;
+  assert.equal(workerCalls, 1);
+
+  let markWaiting!: () => void;
+  const waiting = new Promise<void>(resolve => { markWaiting = resolve; });
+  const next = assert.rejects(engine.execute(input, { ...context, onStage: stage => {
+    if (stage === "waiting_for_capacity") markWaiting();
+  } }), code("proof_provider_unavailable"));
+  await waiting;
+  assert.equal(workerCalls, 1);
+  activeCancellation.abort();
+  await Promise.all([active, next]);
+  assert.equal(workerCalls, 2);
+});
+
 test("overall deadline and failed asynchronous progress stop work without disclosing exceptions", async () => {
   let workers = 0;
   const hangingPolicy = new SourcePolicy({ resolve: async () => new Promise(() => {}) });

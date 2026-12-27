@@ -102,7 +102,8 @@ test("vendor errors are redacted and cleanup failures or stalls do not override 
 test("known parser, missing-field, predicate and TLS refusals have stable non-sensitive errors", async () => {
   const input = await start();
   for (const [providerCode, expected] of [["00104", "proof_claim_unsatisfied"], ["30006", "proof_field_missing"],
-    ["30003", "proof_source_parse_failed"], ["40002", "proof_source_tls_failed"], ["00002", "proof_timeout"]]) {
+    ["30003", "proof_source_parse_failed"], ["40002", "proof_source_tls_failed"], ["00002", "proof_timeout"],
+    ["-1002003", "proof_quota_exhausted"], ["-1002005", "proof_quota_exhausted"]]) {
     await assert.rejects(executePublicProofWorker(input, { sourcePolicy: policy(), adapter: async () => adapter({
       attest: async () => { throw Object.assign(new Error("private-provider-detail"), { code: providerCode }); },
     }) }), error => { assert.ok(code(expected!)(error)); assert.equal((error as Error).message.includes("private-provider"), false); return true; });
