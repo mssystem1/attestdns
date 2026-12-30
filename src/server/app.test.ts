@@ -12,7 +12,7 @@ const sourcePolicy = () => new SourcePolicy({ resolve: async () => ({
 }) });
 
 test("HTTP health, catalog and OpenAPI describe readiness honestly", async context => {
-  const server = createApp().listen(0, "127.0.0.1");
+  const server = createApp({ origin: "https://ai-pulse.tech" }).listen(0, "127.0.0.1");
   context.after(() => server.close());
   await once(server, "listening");
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -23,6 +23,12 @@ test("HTTP health, catalog and OpenAPI describe readiness honestly", async conte
   const catalog = await (await fetch(`${origin}/catalog`)).json();
   assert.deepEqual(catalog.paymentNetworks, []);
   assert.equal(catalog.dynamicUrlsAvailable, false);
+  for (const site of ["https://www.ai-pulse.tech", "https://attestdns.vercel.app"]) {
+    const response = await fetch(`${origin}/catalog`, { headers: { Origin: site } });
+    assert.equal(response.headers.get("access-control-allow-origin"), site);
+  }
+  const other = await fetch(`${origin}/catalog`, { headers: { Origin: "https://other.example" } });
+  assert.equal(other.headers.get("access-control-allow-origin"), null);
   const spec = await (await fetch(`${origin}/openapi.json`)).json();
   assert.equal(spec.openapi, "3.1.0");
   assert.equal(spec.paths["/verify"].post.operationId, "verify");

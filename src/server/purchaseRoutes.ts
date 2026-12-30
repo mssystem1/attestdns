@@ -5,13 +5,20 @@ import type { AttestationService } from "./attestationService.js";
 import type { createWalletSessions } from "./walletSession.js";
 import { RequestBudget } from "./requestBudget.js";
 import { reportMarkdown } from "../shared/report.js";
-import { bnbMarketplaceJobsPath, bnbMarketplaceReportPath, marketplaceReportPath } from "./basePayment.js";
+import { bnbMarketplaceJobsPath, bnbMarketplaceReportPath, marketplaceReportPath, marketplaceReportUrl } from "./basePayment.js";
 import { marketplaceAuthorization, marketplaceChallenge } from "./marketplacePayment.js";
 import type { PaymentNetwork } from "./paymentConfig.js";
 
 const challengeSchema = z.object({ wallet: walletAddressSchema }).strict();
 const sessionSchema = z.object({ wallet: walletAddressSchema, nonce: z.string().max(100), signature: z.string().max(8194) }).strict();
 type Sessions = ReturnType<typeof createWalletSessions>;
+const hostedAppOrigin = new URL(marketplaceReportUrl).origin;
+
+export function allowsAppOrigin(origin: string, configuredOrigin?: string) {
+  if (!configuredOrigin || origin === configuredOrigin) return true;
+  if (configuredOrigin === "https://ai-pulse.tech" && (origin === "https://www.ai-pulse.tech" || origin === hostedAppOrigin)) return true;
+  return !process.env.VERCEL && /^http:\/\/(?:127\.0\.0\.1|localhost):\d+$/.test(origin);
+}
 
 export function createPurchaseRoutes(service: AttestationService | undefined, sessions: Sessions, options: {
   background?: (work: Promise<unknown>) => void; origin?: string; bnbService?: AttestationService;
@@ -25,8 +32,7 @@ export function createPurchaseRoutes(service: AttestationService | undefined, se
   } });
   routes.use((request, response, next) => {
     const origin = request.get("Origin");
-    const pulseAlias = options.origin === "https://ai-pulse.tech" && origin === "https://www.ai-pulse.tech";
-    if (origin && options.origin && origin !== options.origin && !pulseAlias && !(!process.env.VERCEL && /^http:\/\/(?:127\.0\.0\.1|localhost):\d+$/.test(origin))) {
+    if (origin && !allowsAppOrigin(origin, options.origin)) {
       fail(response, 403, "origin_not_allowed", "Use the AttestDNS application origin."); return;
     }
     if (origin) { response.setHeader("Access-Control-Allow-Origin", origin); response.setHeader("Vary", "Origin"); }

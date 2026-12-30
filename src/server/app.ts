@@ -6,7 +6,7 @@ import { SourcePolicy, SourcePolicyError } from "./sourcePolicy.js";
 import { RequestBudget } from "./requestBudget.js";
 import type { AttestationService } from "./attestationService.js";
 import { AttestationAccessError, AttestationConflictError } from "./attestationService.js";
-import { createPurchaseRoutes } from "./purchaseRoutes.js";
+import { allowsAppOrigin, createPurchaseRoutes } from "./purchaseRoutes.js";
 import { BasePaymentError, bnbMarketplaceReportUrl } from "./basePayment.js";
 import { JournalError } from "./journalStore.js";
 import { WalletSessionError, type createWalletSessions } from "./walletSession.js";
@@ -36,7 +36,14 @@ export function createApp(options: {
   app.get("/healthz", (_request, response) => {
     response.json({ status: "ok", apiVersion, product: productName, ready: Boolean(options.service || options.bnbService || options.verify) });
   });
-  app.get("/catalog", (_request, response) => response.json(catalog));
+  app.get("/catalog", (request, response) => {
+    const origin = request.get("Origin");
+    if (origin && allowsAppOrigin(origin, options.origin)) {
+      response.setHeader("Access-Control-Allow-Origin", origin);
+      response.vary("Origin");
+    }
+    response.json(catalog);
+  });
   app.get("/openapi.json", (_request, response) => response.json(options.bnbService ? bnbOpenApi : openApi));
   app.get("/.well-known/termix-agent.json", (_request, response) => {
     const site = "https://www.ai-pulse.tech/attestdns";
