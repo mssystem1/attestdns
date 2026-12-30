@@ -2,10 +2,10 @@ import { createPublicClient, decodeEventLog, http, parseAbiItem, type Hex } from
 import { base } from "viem/chains";
 import { z } from "zod";
 import type { BasePaymentVerification } from "./basePayment.js";
-import type { BaseProviderConfiguration } from "./paymentConfig.js";
+import type { BaseProviderConfiguration, PaymentNetwork } from "./paymentConfig.js";
 import { createCdpAuthHeaders } from "./pulseCdpAuth.js";
 
-export interface CheckedSettlement { success: true; network: "eip155:8453"; payer: string; transaction: Hex; amount: string; blockNumber: string }
+export interface CheckedSettlement { success: true; network: PaymentNetwork; payer: string; transaction: Hex; amount: string; blockNumber: string }
 export interface SettlementAdapter {
   checkpoint(): Promise<string>;
   settle(payment: BasePaymentVerification): Promise<{ transaction?: Hex }>;
@@ -18,6 +18,25 @@ const transfer = parseAbiItem("event Transfer(address indexed from, address inde
 const used = parseAbiItem("event AuthorizationUsed(address indexed authorizer, bytes32 indexed nonce)");
 const responseSchema = z.object({ success: z.boolean(), transaction: z.string().max(100).optional(), network: z.string().max(100).optional(), payer: z.string().max(100).optional() });
 const same = (a: string | undefined, b: string) => a?.toLowerCase() === b.toLowerCase();
+
+export async function submitFacilitatorSettlement(facilitatorUrl: string, payment: BasePaymentVerification,
+  headers: Record<string, string> = {}, fetcher: typeof fetch = fetch): Promise<{ transaction: Hex }> {
+  try {
+    const response = await fetcher(facilitatorUrl + "/settle", { method: "POST", redirect: "error", credentials: "omit",
+      headers: { ...headers, "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ x402Version: 2, paymentPayload: payment.paymentPayload, paymentRequirements: payment.requirements }),
+      signal: AbortSignal.timeout(20_000) });
+    if (!response.ok || !response.body) { await response.body?.cancel(); throw new SettlementUncertainError(); }
+    const reader = response.body.getReader(); const chunks: Uint8Array[] = []; let size = 0;
+    try { while (true) { const item = await reader.read(); if (item.done) break;
+      size += item.value.byteLength; if (size > 65_536 || chunks.length > 2048) throw new SettlementUncertainError(); chunks.push(item.value); }
+    } finally { await reader.cancel().catch(() => undefined); reader.releaseLock(); }
+    const result = responseSchema.parse(JSON.parse(Buffer.concat(chunks, size).toString("utf8")));
+    if (!result.success || result.network !== payment.requirements.network || !same(result.payer, payment.payer) ||
+      !/^0x[a-fA-F0-9]{64}$/.test(result.transaction ?? "")) throw new SettlementUncertainError();
+    return { transaction: result.transaction as Hex };
+  } catch { throw new SettlementUncertainError(); }
+}
 
 /** PULSE CDP authentication and exact EIP-3009 settlement, checked against actual Base receipt logs. */
 export function createBaseSettlement(configuration: BaseProviderConfiguration, options: { fetch?: typeof fetch } = {}): SettlementAdapter {
@@ -51,18 +70,8 @@ export function createBaseSettlement(configuration: BaseProviderConfiguration, o
     },
     async settle(payment) {
       try {
-        const headers = (await auth()).settle;
-        const response = await fetcher(configuration.facilitatorUrl + "/settle", { method: "POST", redirect: "error", credentials: "omit",
-          headers: { ...headers, "Content-Type": "application/json", Accept: "application/json" },
-          body: JSON.stringify({ x402Version: 2, paymentPayload: payment.paymentPayload, paymentRequirements: payment.requirements }), signal: AbortSignal.timeout(20_000) });
-        if (!response.ok || !response.body) { await response.body?.cancel(); throw new SettlementUncertainError(); }
-        const reader = response.body.getReader(); const chunks: Uint8Array[] = []; let size = 0;
-        try { while (true) { const item = await reader.read(); if (item.done) break;
-          size += item.value.byteLength; if (size > 65_536 || chunks.length > 2048) throw new SettlementUncertainError(); chunks.push(item.value); }
-        } finally { await reader.cancel().catch(() => undefined); reader.releaseLock(); }
-        const result = responseSchema.parse(JSON.parse(Buffer.concat(chunks, size).toString("utf8")));
-        if (!result.success || result.network !== "eip155:8453" || !same(result.payer, payment.payer) || !/^0x[a-fA-F0-9]{64}$/.test(result.transaction ?? "")) throw new SettlementUncertainError();
-        return { transaction: result.transaction as Hex };
+        if (payment.requirements.network !== configuration.caip2) throw new SettlementUncertainError();
+        return await submitFacilitatorSettlement(configuration.facilitatorUrl, payment, (await auth()).settle, fetcher);
       } catch { throw new SettlementUncertainError(); }
     },
     async reconcile(payment, fromBlock, transaction) {

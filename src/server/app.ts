@@ -1,20 +1,20 @@
 import { randomUUID } from "node:crypto";
 import express, { type ErrorRequestHandler, type RequestHandler } from "express";
 import { apiVersion, productName, verifyRequestSchema, type Catalog } from "../shared/contracts.js";
-import { openApi } from "./openapi.js";
+import { openApi, bnbOpenApi } from "./openapi.js";
 import { SourcePolicy, SourcePolicyError } from "./sourcePolicy.js";
 import { RequestBudget } from "./requestBudget.js";
 import type { AttestationService } from "./attestationService.js";
 import { AttestationAccessError, AttestationConflictError } from "./attestationService.js";
 import { createPurchaseRoutes } from "./purchaseRoutes.js";
-import { BasePaymentError } from "./basePayment.js";
+import { BasePaymentError, bnbMarketplaceReportUrl } from "./basePayment.js";
 import { JournalError } from "./journalStore.js";
 import { WalletSessionError, type createWalletSessions } from "./walletSession.js";
 import { ProofExecutionError } from "./publicProofProtocol.js";
 
 export function createApp(options: {
   catalog?: Catalog; verify?: RequestHandler; sourcePolicy?: SourcePolicy; requestBudget?: RequestBudget;
-  service?: AttestationService; sessions?: ReturnType<typeof createWalletSessions>;
+  service?: AttestationService; bnbService?: AttestationService; sessions?: ReturnType<typeof createWalletSessions>;
   background?: (work: Promise<unknown>) => void; origin?: string;
 } = {}) {
   const app = express();
@@ -34,27 +34,30 @@ export function createApp(options: {
     verifierNetworks: [], operations: ["reveal", "equals", "gte"], dynamicUrlsAvailable: false,
   };
   app.get("/healthz", (_request, response) => {
-    response.json({ status: "ok", apiVersion, product: productName, ready: Boolean(options.service || options.verify) });
+    response.json({ status: "ok", apiVersion, product: productName, ready: Boolean(options.service || options.bnbService || options.verify) });
   });
   app.get("/catalog", (_request, response) => response.json(catalog));
-  app.get("/openapi.json", (_request, response) => response.json(openApi));
+  app.get("/openapi.json", (_request, response) => response.json(options.bnbService ? bnbOpenApi : openApi));
   app.get("/.well-known/termix-agent.json", (_request, response) => {
     const site = "https://www.ai-pulse.tech/attestdns";
     response.json({
       type: "https://eips.ethereum.org/EIPS/eip-8004#registration-v1",
       name: productName,
-      description: "Creates domain security reports with Primus proofs for DNS responses, HTTPS observations and optional verified API data. The buyer authorizes native Base USDC through x402. Each new purchase settles after verification.",
+      description: "Creates domain security reports with Primus proofs for DNS responses, HTTPS observations and optional verified API data. " +
+        (options.bnbService ? "Accepts USDT on BNB Smart Chain through the agent API. " : "") +
+        (options.service ? "Accepts native USDC on Base. " : "") + "Each new x402 purchase settles after proof verification.",
       image: "https://www.ai-pulse.tech/brand/logo.png",
       services: [
         { name: "web", endpoint: site + "/" },
         { name: "OpenAPI", endpoint: site + "/api/openapi.json", version: "3.1.0" },
+        ...(options.bnbService ? [{ name: "x402", endpoint: bnbMarketplaceReportUrl, version: "2" }] : []),
       ],
-      x402Support: Boolean(options.service),
-      active: Boolean(options.service),
+      x402Support: Boolean(options.service || options.bnbService),
+      active: Boolean(options.service || options.bnbService),
       registrations: [],
     });
   });
-  if (options.service && options.sessions) app.use(createPurchaseRoutes(options.service, options.sessions, options));
+  if ((options.service || options.bnbService) && options.sessions) app.use(createPurchaseRoutes(options.service, options.sessions, options));
   app.post("/verify", (request, response, next) => {
     const parsed = verifyRequestSchema.safeParse(request.body);
     if (!parsed.success) {

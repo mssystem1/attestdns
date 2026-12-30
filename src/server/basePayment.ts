@@ -2,9 +2,10 @@ import { createHash, randomBytes } from "node:crypto";
 import { decodePaymentSignatureHeader, encodePaymentRequiredHeader } from "@x402/core/http";
 import { PaymentPayloadV2Schema } from "@x402/core/schemas";
 import type { PaymentPayload, PaymentRequired, PaymentRequirements, VerifyResponse } from "@x402/core/types";
+import { x402ExactPermit2ProxyAddress } from "@x402/evm";
 import { z } from "zod";
 import { walletAddressSchema } from "../shared/contracts.js";
-import type { BasePaymentConfiguration } from "./paymentConfig.js";
+import type { PaymentConfiguration } from "./paymentConfig.js";
 import type { PreparedSource } from "./sourcePolicy.js";
 
 const messages = {
@@ -34,14 +35,25 @@ const authorizationSchema = z.object({
   from: walletAddressSchema, to: walletAddressSchema, value: uint,
   validAfter: uint, validBefore: uint, nonce: z.string().regex(/^0x[0-9a-fA-F]{64}$/),
 }).strict();
-const exactPayloadSchema = z.object({
-  authorization: authorizationSchema, signature: z.string().min(4).max(8194).regex(/^0x(?:[0-9a-fA-F]{2})+$/),
+const signatureSchema = z.string().min(4).max(8194).regex(/^0x(?:[0-9a-fA-F]{2})+$/);
+const exactPayloadSchema = z.object({ authorization: authorizationSchema, signature: signatureSchema }).strict();
+const permit2PayloadSchema = z.object({
+  signature: signatureSchema,
+  permit2Authorization: z.object({
+    from: walletAddressSchema, spender: walletAddressSchema, nonce: uint, deadline: uint,
+    permitted: z.object({ token: walletAddressSchema, amount: uint }).strict(),
+    witness: z.object({ to: walletAddressSchema, validAfter: uint }).strict(),
+  }).strict(),
 }).strict();
 const idempotencyKeySchema = z.string().regex(/^[A-Za-z0-9_-]{16,128}$/);
 const sameAddress = (left: string, right: string) => left.toLowerCase() === right.toLowerCase();
 export const marketplaceReportPath = "/marketplace/report";
+export const bnbMarketplaceReportPath = "/marketplace/bnb/report";
+export const bnbMarketplaceJobsPath = "/marketplace/bnb/jobs";
 export const marketplaceReportUrl = "https://attestdns.vercel.app/attestdns/api" + marketplaceReportPath;
-export function paymentResourceUrl(configuration: BasePaymentConfiguration, marketplace = false) {
+export const bnbMarketplaceReportUrl = "https://attestdns.vercel.app/attestdns/api" + bnbMarketplaceReportPath;
+export function paymentResourceUrl(configuration: PaymentConfiguration, marketplace = false) {
+  if (configuration.network === "bnb") return bnbMarketplaceReportUrl;
   return marketplace ? marketplaceReportUrl : configuration.publicOrigin + "/attestdns/api/verify";
 }
 
@@ -57,7 +69,7 @@ export interface BasePaymentQuote {
 }
 
 /** Called only after source preparation. Persistence and capability gates belong to the job orchestrator. */
-export function createBasePaymentQuote(configuration: BasePaymentConfiguration, source: PreparedSource,
+export function createBasePaymentQuote(configuration: PaymentConfiguration, source: PreparedSource,
   idempotencyKey: string, now = Date.now(), marketplace = false): BasePaymentQuote {
   if (!idempotencyKeySchema.safeParse(idempotencyKey).success || !Number.isSafeInteger(now) || now < 0 ||
     source.validatedAt > now || source.destinationExpiresAt <= now || !/^[a-f0-9]{64}$/.test(source.requestHash)) {
@@ -66,7 +78,8 @@ export function createBasePaymentQuote(configuration: BasePaymentConfiguration, 
   const requirements: PaymentRequirements = Object.freeze({
     scheme: "exact", network: configuration.caip2, asset: configuration.asset.address,
     amount: configuration.amount, payTo: configuration.payTo, maxTimeoutSeconds: configuration.maxTimeoutSeconds,
-    extra: Object.freeze({ name: configuration.asset.name, version: configuration.asset.version, assetTransferMethod: "eip3009" }),
+    extra: Object.freeze(configuration.network === "bnb" ? { assetTransferMethod: "permit2" }
+      : { name: configuration.asset.name, version: configuration.asset.version, assetTransferMethod: "eip3009" }),
   });
   return Object.freeze({ id: "attq_" + randomBytes(16).toString("hex"), idempotencyKey, requestHash: source.requestHash,
     recipient: source.recipient, createdAt: now, expiresAt: now + configuration.maxTimeoutSeconds * 1000,
@@ -91,6 +104,41 @@ export interface BasePaymentVerification {
 export type VerifyBaseAuthorization = (payload: PaymentPayload, requirements: PaymentRequirements,
   options?: { signal?: AbortSignal }) => Promise<VerifyResponse>;
 
+export function readBnbAuthorization(payment: BasePaymentVerification) {
+  return permit2PayloadSchema.parse(payment.paymentPayload.payload).permit2Authorization;
+}
+
+export function paymentAuthorizationDeadline(payment: BasePaymentVerification) {
+  if (payment.requirements.network === "eip155:56") return readBnbAuthorization(payment).deadline;
+  return (payment.paymentPayload.payload as { authorization: { validBefore: string } }).authorization.validBefore;
+}
+
+function reviewedAuthorization(payload: unknown, requirements: PaymentRequirements) {
+  if (requirements.network === "eip155:56") {
+    const exact = permit2PayloadSchema.safeParse(payload);
+    if (!exact.success) throw new BasePaymentError("payment_payload_invalid");
+    const authorization = exact.data.permit2Authorization;
+    if (!sameAddress(authorization.spender, x402ExactPermit2ProxyAddress) || !sameAddress(authorization.witness.to, requirements.payTo) ||
+      !sameAddress(authorization.permitted.token, requirements.asset) || authorization.permitted.amount !== requirements.amount) {
+      throw new BasePaymentError("payment_terms_mismatch");
+    }
+    Object.freeze(authorization.permitted);
+    Object.freeze(authorization.witness);
+    Object.freeze(authorization);
+    // Permit2 signature-transfer nonces are shared by the owner's tokens on each chain.
+    return { payload: Object.freeze(exact.data), payer: authorization.from, validAfter: authorization.witness.validAfter,
+      validBefore: authorization.deadline, method: "permit2", identity: [requirements.network, authorization.from.toLowerCase(), authorization.nonce] };
+  }
+  const exact = exactPayloadSchema.safeParse(payload);
+  if (!exact.success) throw new BasePaymentError("payment_payload_invalid");
+  const authorization = exact.data.authorization;
+  if (!sameAddress(authorization.to, requirements.payTo) || authorization.value !== requirements.amount) throw new BasePaymentError("payment_terms_mismatch");
+  Object.freeze(authorization);
+  return { payload: Object.freeze(exact.data), payer: authorization.from, validAfter: authorization.validAfter,
+    validBefore: authorization.validBefore, method: "eip3009",
+    identity: [requirements.network, requirements.asset.toLowerCase(), authorization.from.toLowerCase(), authorization.nonce.toLowerCase()] };
+}
+
 /** Verify the reviewed authorization. The coordinator claims its nonce durably before settlement. */
 export async function verifyBasePayment(input: {
   quote: BasePaymentQuote; source: PreparedSource; idempotencyKey: string; paymentHeader: string;
@@ -113,36 +161,31 @@ export async function verifyBasePayment(input: {
   } catch { throw new BasePaymentError("payment_payload_invalid"); }
   const requirements = quote.requirements;
   const accepted = parsed.accepted;
-  const sameExtra = accepted.extra && Object.keys(accepted.extra).length === 3 && accepted.extra.name === requirements.extra.name &&
-    accepted.extra.version === requirements.extra.version && accepted.extra.assetTransferMethod === "eip3009";
-  if (parsed.resource?.url !== quote.resource.url || accepted.scheme !== "exact" || accepted.network !== "eip155:8453" ||
+  const extra = Object.entries(requirements.extra);
+  const sameExtra = accepted.extra && Object.keys(accepted.extra).length === extra.length &&
+    extra.every(([key, value]) => accepted.extra?.[key] === value);
+  if (parsed.resource?.url !== quote.resource.url || accepted.scheme !== "exact" ||
+    (requirements.network !== "eip155:8453" && requirements.network !== "eip155:56") ||
     accepted.network !== requirements.network || !sameAddress(accepted.asset, requirements.asset) || !sameAddress(accepted.payTo, requirements.payTo) ||
     accepted.amount !== requirements.amount || accepted.maxTimeoutSeconds !== requirements.maxTimeoutSeconds || !sameExtra) {
     throw new BasePaymentError("payment_terms_mismatch");
   }
   if (parsed.extensions && Object.keys(parsed.extensions).length) throw new BasePaymentError("payment_payload_invalid");
-  const exact = exactPayloadSchema.safeParse(parsed.payload);
-  if (!exact.success) throw new BasePaymentError("payment_payload_invalid");
-  const authorization = exact.data.authorization;
-  if (!sameAddress(authorization.to, requirements.payTo) || authorization.value !== requirements.amount) throw new BasePaymentError("payment_terms_mismatch");
+  const authorization = reviewedAuthorization(parsed.payload, requirements);
   const seconds = BigInt(Math.floor(now / 1000));
   if (BigInt(authorization.validBefore) <= seconds) throw new BasePaymentError("payment_authorization_expired");
   // Standard clients calculate validBefore at signing time. Bound their lifetime even after a long wallet review.
   if (BigInt(authorization.validAfter) > seconds || BigInt(authorization.validBefore) > seconds + BigInt(requirements.maxTimeoutSeconds) + 15n ||
     BigInt(authorization.validAfter) >= BigInt(authorization.validBefore)) throw new BasePaymentError("payment_authorization_window");
-  Object.freeze(exact.data.authorization);
-  Object.freeze(exact.data);
   const payload: PaymentPayload = Object.freeze({ x402Version: 2, resource: Object.freeze({ ...quote.resource }),
-    accepted: Object.freeze({ ...requirements, extra: Object.freeze({ ...requirements.extra }) }), payload: exact.data });
+    accepted: Object.freeze({ ...requirements, extra: Object.freeze({ ...requirements.extra }) }), payload: authorization.payload });
   let result: VerifyResponse;
   try { result = await verify(payload, requirements, { signal: options.signal }); }
   catch (error) { throw error instanceof BasePaymentError ? error : new BasePaymentError("payment_facilitator_unavailable"); }
   if (options.signal?.aborted) throw new BasePaymentError("payment_cancelled");
   if (BigInt(authorization.validBefore) <= BigInt(Math.floor((options.now ?? Date.now()) / 1000))) throw new BasePaymentError("payment_authorization_expired");
   if (!result || result.isValid !== true) throw new BasePaymentError("payment_rejected");
-  if (!walletAddressSchema.safeParse(result.payer).success || !sameAddress(result.payer!, authorization.from)) throw new BasePaymentError("payment_payer_mismatch");
-  const authorizationId = "eip3009_" + createHash("sha256").update(JSON.stringify([
-    requirements.network, requirements.asset.toLowerCase(), authorization.from.toLowerCase(), authorization.nonce.toLowerCase(),
-  ])).digest("hex");
+  if (!walletAddressSchema.safeParse(result.payer).success || !sameAddress(result.payer!, authorization.payer)) throw new BasePaymentError("payment_payer_mismatch");
+  const authorizationId = authorization.method + "_" + createHash("sha256").update(JSON.stringify(authorization.identity)).digest("hex");
   return Object.freeze({ payer: result.payer!.toLowerCase(), authorizationId, quoteId: quote.id, paymentPayload: payload, requirements });
 }

@@ -53,6 +53,7 @@ export interface VerificationReport {
 
 export interface ReportInput {
   id: string;
+  receiptPath?: string;
   requestHash: string;
   completedAt: string;
   request: {
@@ -193,7 +194,7 @@ export function verificationReport(receipt: ReportInput): VerificationReport {
       observedAt: new Date(timestamp < 1e12 ? timestamp * 1000 : timestamp).toISOString(), completedAt: receipt.completedAt,
       status: receipt.verification.valid ? "verified" : "unverified", summary: verdict, findings,
       evidence: { requestHash: receipt.requestHash, verification: receipt.verification, payment: receipt.payment, website,
-        receiptPath: "/attestdns/api/jobs/" + receipt.id + "/receipt" },
+        receiptPath: receipt.receiptPath ?? "/attestdns/api/jobs/" + receipt.id + "/receipt" },
       scope: "Primus attests the DNS provider’s replies and any selected API data, and the Base verifier checks their signatures. HTTPS and HTTP findings record AttestDNS’s direct observations. A domain can pass these checks and still host a scam.",
     };
   }
@@ -206,7 +207,7 @@ export function verificationReport(receipt: ReportInput): VerificationReport {
     findings,
     evidence: {
       requestHash: receipt.requestHash, verification: receipt.verification, payment: receipt.payment,
-      receiptPath: "/attestdns/api/jobs/" + receipt.id + "/receipt",
+      receiptPath: receipt.receiptPath ?? "/attestdns/api/jobs/" + receipt.id + "/receipt",
     },
     scope: "This report records what the source returned at the time shown. Use the original proof to verify those findings independently.",
   };
@@ -253,7 +254,7 @@ export function connectionReport(input: { id: string; kind: "website" | "data"; 
     summary: website ? websiteResponse(website.status, website.responseType) + " (HTTP " + website.status + ")." : findings[0]!.result,
     evidence: { requestHash: input.requestHash, payment: input.payment, website, errorCode: error?.code },
     scope: website ? "These observations apply to the exact hostname and time shown. DNSSEC covers the DNS answer, and HTTPS covers the server certificate and connection. A site can pass both checks and still host a scam."
-      : "The report records the check outcome and the confirmed Base payment. Source evidence is available when the check succeeds.",
+      : "The report records the check outcome and the confirmed payment. Source evidence is available when the check succeeds.",
   };
 }
 

@@ -4,7 +4,8 @@ import { paymentOptionSchema } from "../shared/contracts.js";
 import { readVerifierRpcUrls, type VerifierEnvironment } from "./verifierConfig.js";
 
 export const paymentEnvironmentNames = [
-  "ATTESTDNS_ENABLED_NETWORKS", "ATTESTDNS_PAY_TO_ADDRESS", "ATTESTDNS_PRICE_USDC", "ATTESTDNS_PAYMENT_TIMEOUT_SECONDS", "ATTESTDNS_PUBLIC_ORIGIN",
+  "ATTESTDNS_ENABLED_NETWORKS", "ATTESTDNS_PAY_TO_ADDRESS", "ATTESTDNS_PRICE_USDC", "ATTESTDNS_PRICE_USDT",
+  "ATTESTDNS_PAYMENT_TIMEOUT_SECONDS", "ATTESTDNS_PUBLIC_ORIGIN", "BNB_RPC_URL", "BNB_RPC_FALLBACK_URL",
   "CDP_FACILITATOR_URL", "CDP_API_KEY_ID", "CDP_API_KEY_SECRET",
 ] as const;
 export type PaymentEnvironment = Partial<Record<typeof paymentEnvironmentNames[number], string>> & VerifierEnvironment;
@@ -16,6 +17,12 @@ export const basePaymentIdentity = Object.freeze({
     symbol: "USDC" as const, decimals: 6 as const, name: "USD Coin" as const, version: "2" as const }),
 });
 export const cdpFacilitatorUrl = "https://api.cdp.coinbase.com/platform/v2/x402";
+export const payAiFacilitatorUrl = "https://facilitator.payai.network";
+export const bnbPaymentIdentity = Object.freeze({
+  network: "bnb" as const, caip2: "eip155:56" as const, chainId: 56 as const,
+  asset: Object.freeze({ address: "0x55d398326f99059fF775485246999027B3197955" as Address, symbol: "USDT" as const, decimals: 18 as const }),
+});
+export type PaymentNetwork = typeof basePaymentIdentity.caip2 | typeof bnbPaymentIdentity.caip2;
 
 export class PaymentConfigurationError extends Error {
   constructor(readonly field: string) {
@@ -32,12 +39,18 @@ export interface BaseProviderConfiguration {
   readonly facilitatorUrl: typeof cdpFacilitatorUrl;
   readonly cdp: Readonly<{ keyId: string; keySecret: string; keyFormat: "EdDSA" | "ES256" }>;
 }
-export interface BasePaymentConfiguration extends BaseProviderConfiguration {
+interface PaymentTerms {
   readonly publicOrigin: string;
   readonly payTo: Address;
   readonly amount: string;
   readonly maxTimeoutSeconds: number;
 }
+export interface BasePaymentConfiguration extends BaseProviderConfiguration, PaymentTerms {}
+export type BnbPaymentConfiguration = typeof bnbPaymentIdentity & PaymentTerms & {
+  readonly rpcUrls: readonly string[];
+  readonly facilitatorUrl: typeof payAiFacilitatorUrl;
+};
+export type PaymentConfiguration = BasePaymentConfiguration | BnbPaymentConfiguration;
 
 /** Restrict the shared CDP credentials to PULSE's production CDP endpoint. */
 function facilitatorUrl(environment: PaymentEnvironment): typeof cdpFacilitatorUrl {
@@ -78,19 +91,20 @@ export function readBaseProviderConfiguration(environment: PaymentEnvironment): 
   return Object.freeze({ ...basePaymentIdentity, facilitatorUrl: url, rpcUrls, cdp });
 }
 
-/** Shared PULSE flags and payee values never implicitly enable AttestDNS charging. */
-export function readBasePaymentConfiguration(environment: PaymentEnvironment): Readonly<BasePaymentConfiguration> | undefined {
+function enabledNetworks(environment: PaymentEnvironment) {
   const networks = [...new Set((environment.ATTESTDNS_ENABLED_NETWORKS ?? "").split(",").map(value => value.trim()).filter(Boolean))];
-  if (networks.some(network => network !== "base")) throw new PaymentConfigurationError("ATTESTDNS_ENABLED_NETWORKS");
-  if (!networks.length) return undefined;
+  if (networks.some(network => network !== "base" && network !== "bnb")) throw new PaymentConfigurationError("ATTESTDNS_ENABLED_NETWORKS");
+  return networks;
+}
+
+function paymentTerms(environment: PaymentEnvironment, priceField: "ATTESTDNS_PRICE_USDC" | "ATTESTDNS_PRICE_USDT", decimals: number): PaymentTerms {
   const recipient = environment.ATTESTDNS_PAY_TO_ADDRESS?.trim();
   if (!recipient || !isAddress(recipient) || /^0x0{40}$/i.test(recipient)) throw new PaymentConfigurationError("ATTESTDNS_PAY_TO_ADDRESS");
-  const price = environment.ATTESTDNS_PRICE_USDC?.trim();
-  if (!/^(?:0|[1-9]\d{0,23})(?:\.\d{1,6})?$/.test(price ?? "")) throw new PaymentConfigurationError("ATTESTDNS_PRICE_USDC");
-  const [whole, fraction = ""] = price!.split(".");
-  // USDC has six decimals. Convert strings exactly; never round a floating-point price.
-  const amount = (BigInt(whole!) * 1_000_000n + BigInt(fraction.padEnd(6, "0"))).toString();
-  if (!paymentOptionSchema.shape.amount.safeParse(amount).success) throw new PaymentConfigurationError("ATTESTDNS_PRICE_USDC");
+  const price = environment[priceField]?.trim() ?? "";
+  if (!new RegExp("^(?:0|[1-9]\\d{0,23})(?:\\.\\d{1," + decimals + "})?$").test(price)) throw new PaymentConfigurationError(priceField);
+  const [whole, fraction = ""] = price.split(".");
+  const amount = (BigInt(whole!) * 10n ** BigInt(decimals) + BigInt(fraction.padEnd(decimals, "0"))).toString();
+  if (!paymentOptionSchema.shape.amount.safeParse(amount).success) throw new PaymentConfigurationError(priceField);
   const timeout = environment.ATTESTDNS_PAYMENT_TIMEOUT_SECONDS?.trim() ?? "300";
   if (!/^[0-9]+$/.test(timeout) || Number(timeout) < 30 || Number(timeout) > 900) throw new PaymentConfigurationError("ATTESTDNS_PAYMENT_TIMEOUT_SECONDS");
   let publicOrigin: string;
@@ -100,5 +114,29 @@ export function readBasePaymentConfiguration(environment: PaymentEnvironment): R
     if (url.protocol !== "https:" || url.username || url.password || url.port || url.pathname !== "/" || url.search || input.includes("#")) throw new Error();
     publicOrigin = url.origin;
   } catch { throw new PaymentConfigurationError("ATTESTDNS_PUBLIC_ORIGIN"); }
-  return Object.freeze({ ...readBaseProviderConfiguration(environment), publicOrigin, payTo: getAddress(recipient), amount, maxTimeoutSeconds: Number(timeout) });
+  return { publicOrigin, payTo: getAddress(recipient), amount, maxTimeoutSeconds: Number(timeout) };
+}
+
+/** Shared PULSE flags and payee values never implicitly enable AttestDNS charging. */
+export function readBasePaymentConfiguration(environment: PaymentEnvironment): Readonly<BasePaymentConfiguration> | undefined {
+  if (!enabledNetworks(environment).includes("base")) return undefined;
+  const terms = paymentTerms(environment, "ATTESTDNS_PRICE_USDC", basePaymentIdentity.asset.decimals);
+  return Object.freeze({ ...readBaseProviderConfiguration(environment), ...terms });
+}
+
+export function readBnbPaymentConfiguration(environment: PaymentEnvironment): Readonly<BnbPaymentConfiguration> | undefined {
+  if (!enabledNetworks(environment).includes("bnb")) return undefined;
+  const terms = paymentTerms(environment, "ATTESTDNS_PRICE_USDT", bnbPaymentIdentity.asset.decimals);
+  const rpcUrls = new Set<string>();
+  for (const field of ["BNB_RPC_URL", "BNB_RPC_FALLBACK_URL"] as const) {
+    const value = environment[field]?.trim();
+    if (!value) continue;
+    try {
+      const url = new URL(value);
+      if (url.protocol !== "https:" || url.username || url.password || url.hash) throw new Error();
+      rpcUrls.add(url.href);
+    } catch { throw new PaymentConfigurationError(field); }
+  }
+  rpcUrls.add("https://bsc-rpc.publicnode.com/");
+  return Object.freeze({ ...bnbPaymentIdentity, ...terms, facilitatorUrl: payAiFacilitatorUrl, rpcUrls: Object.freeze([...rpcUrls]) });
 }

@@ -3,7 +3,7 @@ import {
   apiErrorSchema, apiVersion, catalogSchema, jobSchema, paymentOptionSchema,
   productName, verifyRequestSchema,
 } from "../shared/contracts.js";
-import { marketplaceReportPath } from "./basePayment.js";
+import { bnbMarketplaceJobsPath, bnbMarketplaceReportPath, marketplaceReportPath } from "./basePayment.js";
 
 function json(schema: object) {
   return { content: { "application/json": { schema } } };
@@ -169,3 +169,32 @@ export const openApi = {
     },
   },
 } as const;
+
+const baseMarketplace = openApi.paths[marketplaceReportPath].post;
+const bnbJob = bnbMarketplaceJobsPath + "/{id}";
+export const bnbOpenApi = {
+  ...openApi,
+  paths: {
+    ...openApi.paths,
+    [bnbMarketplaceReportPath]: { post: {
+      ...baseMarketplace, operationId: "purchaseBnbMarketplaceReport", summary: "AttestDNS Domain Security Report on BNB",
+      description: "Purchase a domain security report with USDT on BNB Smart Chain (eip155:56) using x402 v2 exact Permit2. " +
+        "Echo accepted.extra with the signed retry. AttestDNS verifies Primus DNS proofs on Base before BNB settlement. " +
+        "Use the returned job URL and recovery token while the report is in progress.",
+      requestBody: { required: true, content: { "application/json": {
+        schema: { $ref: "#/components/schemas/VerifyRequest" },
+        example: { targetUrl: "https://example.com/", reportType: "website", recipient: "0x1111111111111111111111111111111111111111" },
+      } } },
+      responses: { ...baseMarketplace.responses, "402": {
+        ...baseMarketplace.responses["402"], description: "Exact BNB USDT terms with a quote continuation in accepted.extra",
+      } },
+    } },
+    [bnbJob]: {
+      get: { ...openApi.paths["/jobs/{id}"].get, operationId: "bnbJobStatus" },
+      delete: { ...openApi.paths["/jobs/{id}"].delete, operationId: "cancelBnbJob" },
+    },
+    [bnbJob + "/resume"]: { post: { ...openApi.paths["/jobs/{id}/resume"].post, operationId: "resumeBnbJob" } },
+    [bnbJob + "/receipt"]: { get: { ...openApi.paths["/jobs/{id}/receipt"].get, operationId: "bnbJobReceipt" } },
+    [bnbJob + "/report"]: { get: { ...openApi.paths["/jobs/{id}/report"].get, operationId: "bnbJobReport" } },
+  },
+};

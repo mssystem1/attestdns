@@ -2,11 +2,12 @@ import { decodePaymentSignatureHeader, encodePaymentRequiredHeader, encodePaymen
 import { PaymentPayloadV2Schema } from "@x402/core/schemas";
 import type { PaymentRequired } from "@x402/core/types";
 import { BasePaymentError, type BasePaymentQuote } from "./basePayment.js";
+import type { PaymentNetwork } from "./paymentConfig.js";
 
 const continuationKey = "attestdnsQuote";
 const continuationPattern = /^([A-Za-z0-9_-]{43})\.([A-Za-z0-9_-]{43})\.(attq_[a-f0-9]{32})$/;
 
-/** Standard buyers echo accepted.extra alongside the EIP-3009 signature. */
+/** Standard buyers echo accepted.extra alongside the payment signature. */
 export function marketplaceChallenge(quote: BasePaymentQuote, idempotencyKey: string, recoveryToken: string) {
   const protocol: PaymentRequired = {
     x402Version: 2, resource: { ...quote.resource },
@@ -18,12 +19,12 @@ export function marketplaceChallenge(quote: BasePaymentQuote, idempotencyKey: st
   return { protocol, header: encodePaymentRequiredHeader(protocol) };
 }
 
-export function marketplaceAuthorization(header: string) {
+export function marketplaceAuthorization(header: string, expectedNetwork: PaymentNetwork = "eip155:8453") {
   try {
     if (header.length > 16_384 || Buffer.from(header, "base64").toString("base64") !== header) throw new Error();
     const signed = PaymentPayloadV2Schema.parse(decodePaymentSignatureHeader(header));
     const network = signed.accepted.network;
-    if (network !== "eip155:8453") throw new BasePaymentError("payment_terms_mismatch");
+    if (network !== expectedNetwork) throw new BasePaymentError("payment_terms_mismatch");
     const extra = { ...signed.accepted.extra };
     const continuation = extra[continuationKey];
     if (typeof continuation !== "string") throw new Error();

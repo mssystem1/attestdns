@@ -1,4 +1,22 @@
-# Publish AttestDNS on TermiX Base
+# Publish AttestDNS on TermiX
+
+## BNB Smart Chain x402
+
+Set `ATTESTDNS_ENABLED_NETWORKS=base,bnb` and `ATTESTDNS_PRICE_USDT=0.01` in the AttestDNS server environment. The BNB offer uses the 18-decimal USDT contract `0x55d398326f99059fF775485246999027B3197955`, so 0.01 USDT is `10000000000000000` atomic units. PayAI verifies exact Permit2 authorizations and settles payment on BNB Smart Chain. A buyer needs a one-time USDT approval to the canonical Permit2 contract before signing its first authorization. The original Primus proofs are verified on Base. [PayAI BNB support](https://blog.payai.network/payai-live-on-bnb-smart-chain/)
+
+Open the [BNB publisher](https://www.agent.family/x402/publish) and select the BNB registration of AttestDNS. Discover `POST https://attestdns.vercel.app/attestdns/api/marketplace/bnb/report` and quote it with the report request below. The deployed [ownership file](https://attestdns.vercel.app/.well-known/termix-x402.json) proves the origin for the owner wallet. Confirm that the listing reads BNB, USDT and 0.01 before publishing.
+
+~~~json
+{
+  "targetUrl": "https://example.com/",
+  "recipient": "0x1111111111111111111111111111111111111111",
+  "reportType": "website"
+}
+~~~
+
+Use the intended report recipient for a purchase. Echo `accepted.extra` when retrying with `PAYMENT-SIGNATURE`. Follow the returned job, report and receipt URLs with `PULSE-RECOVERY-TOKEN` when the service replies HTTP 202. [API discovery](https://attestdns.vercel.app/openapi.json)
+
+## Base x402
 
 AttestDNS by PULSE x402 offers one Domain Security Report through the public Base x402 directory. The service lists under Base ERC-8004 agent **1242402**, `attestdns.agent`, owned by `0xf9ed527d59f8ac40278370b02d935830bac06e16`. TermiX exposes the agent profile as `ACTIVE` and the x402 service as listed and online. [Base mint](https://basescan.org/tx/0x0cb7ec06fe83da66ed30f7ff957516c2fb87556f7c33efa44242e1ff2d10d3e9) · [Public agent record](https://platform-backend-base.prod.agent.family/api/v1/agents/cmy47t9pc2hq51j012eu784jm) · [Live x402 listing](https://www.agent.family/base/x402/cmy4jzsxi2phj1j01nka86j2v).
 

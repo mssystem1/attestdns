@@ -5,15 +5,16 @@ import type { AttestationService } from "./attestationService.js";
 import type { createWalletSessions } from "./walletSession.js";
 import { RequestBudget } from "./requestBudget.js";
 import { reportMarkdown } from "../shared/report.js";
-import { marketplaceReportPath } from "./basePayment.js";
+import { bnbMarketplaceJobsPath, bnbMarketplaceReportPath, marketplaceReportPath } from "./basePayment.js";
 import { marketplaceAuthorization, marketplaceChallenge } from "./marketplacePayment.js";
+import type { PaymentNetwork } from "./paymentConfig.js";
 
 const challengeSchema = z.object({ wallet: walletAddressSchema }).strict();
 const sessionSchema = z.object({ wallet: walletAddressSchema, nonce: z.string().max(100), signature: z.string().max(8194) }).strict();
 type Sessions = ReturnType<typeof createWalletSessions>;
 
-export function createPurchaseRoutes(service: AttestationService, sessions: Sessions, options: {
-  background?: (work: Promise<unknown>) => void; origin?: string;
+export function createPurchaseRoutes(service: AttestationService | undefined, sessions: Sessions, options: {
+  background?: (work: Promise<unknown>) => void; origin?: string; bnbService?: AttestationService;
 } = {}) {
   const routes = Router(); const budget = new RequestBudget();
   const asyncRoute = (handler: (request: Request, response: Response) => Promise<unknown>) =>
@@ -44,7 +45,7 @@ export function createPurchaseRoutes(service: AttestationService, sessions: Sess
     const wallet = authorization ? await sessions.authenticate(authorization.replace(/^Bearer /, "")) : undefined;
     return { wallet, recoveryToken };
   }
-  routes.post("/verify", asyncRoute(async (request, response) => {
+  if (service) routes.post("/verify", asyncRoute(async (request, response) => {
     const parsed = verifyRequestSchema.safeParse(request.body);
     if (!parsed.success) return fail(response, 400, "invalid_request", "Review the HTTPS address and report requirements.");
     const result = await service.request(parsed.data, { idempotencyKey: request.get("Idempotency-Key"),
@@ -57,12 +58,12 @@ export function createPurchaseRoutes(service: AttestationService, sessions: Sess
     background(result.run()); response.setHeader("Retry-After", "2");
     return response.status(202).json({ job: result.job, statusUrl: result.job.pollUrl, recoveryToken: result.recoveryToken });
   }));
-  routes.post(marketplaceReportPath, asyncRoute(async (request, response) => {
+  const purchaseMarketplace = (rail: AttestationService, network: PaymentNetwork) => asyncRoute(async (request, response) => {
     const parsed = verifyRequestSchema.safeParse(request.body);
     if (!parsed.success) return fail(response, 400, "invalid_request", "Provide an HTTPS source and the report recipient.");
     const header = request.get("PAYMENT-SIGNATURE");
-    const continuation = header ? marketplaceAuthorization(header) : {};
-    const result = await service.request(parsed.data, { ...continuation, marketplace: true });
+    const continuation = header ? marketplaceAuthorization(header, network) : {};
+    const result = await rail.request(parsed.data, { ...continuation, marketplace: true });
     if (result.status === 402) {
       const challenge = marketplaceChallenge(result.quote, result.idempotencyKey, result.recoveryToken);
       response.setHeader("PAYMENT-REQUIRED", challenge.header);
@@ -75,7 +76,7 @@ export function createPurchaseRoutes(service: AttestationService, sessions: Sess
     try {
       await Promise.race([work.catch(() => undefined), new Promise<void>(resolve => { timer = setTimeout(resolve, 18_000); })]);
     } finally { clearTimeout(timer); }
-    const { job, report, receipt, paymentResponseHeader } = await service.deliverable(result.job.id, { recoveryToken: result.recoveryToken });
+    const { job, report, receipt, paymentResponseHeader } = await rail.deliverable(result.job.id, { recoveryToken: result.recoveryToken });
     if (paymentResponseHeader) response.setHeader("PAYMENT-RESPONSE", paymentResponseHeader);
     if (report) return response.json({ report, receipt });
     const recovery = { job, statusUrl: job.pollUrl, reportUrl: job.reportUrl,
@@ -83,7 +84,9 @@ export function createPurchaseRoutes(service: AttestationService, sessions: Sess
     if (job.stage === "failed" || job.stage === "cancelled") return response.status(422).json(recovery);
     response.setHeader("Retry-After", "2");
     return response.status(202).json(recovery);
-  }));
+  });
+  if (service) routes.post(marketplaceReportPath, purchaseMarketplace(service, "eip155:8453"));
+  if (options.bnbService) routes.post(bnbMarketplaceReportPath, purchaseMarketplace(options.bnbService, "eip155:56"));
   routes.post("/auth/challenge", asyncRoute(async (request, response) => {
     const parsed = challengeSchema.safeParse(request.body); if (!parsed.success) return fail(response, 400, "invalid_wallet", "Provide the connected wallet address.");
     return response.json(await sessions.challenge(parsed.data.wallet));
@@ -94,34 +97,41 @@ export function createPurchaseRoutes(service: AttestationService, sessions: Sess
     if (session.wallet !== parsed.data.wallet.toLowerCase()) return fail(response, 401, "wallet_session_invalid", "Use the wallet that signed the challenge.");
     return response.json(session);
   }));
-  routes.get("/history", asyncRoute(async (request, response) => {
+  if (service) routes.get("/history", asyncRoute(async (request, response) => {
     const { wallet } = await access(request); if (!wallet) return fail(response, 401, "wallet_session_required", "Sign in to view this wallet's private attestation history.");
     const cursor = typeof request.query.cursor === "string" ? request.query.cursor : "+";
     return response.json(await service.history(wallet, cursor));
   }));
-  routes.get("/stats", asyncRoute(async (_request, response) => response.json({ ...await service.stats(), network: "eip155:8453", updatedAt: new Date().toISOString() })));
-  routes.get("/jobs/:id", asyncRoute(async (request, response) => response.json({ job: await service.job(request.params.id!, await access(request)) })));
-  const receipt = asyncRoute(async (request, response) => {
-    const { job, report, receipt } = await service.deliverable(request.params.id!, await access(request));
-    if (receipt) {
-      response.setHeader("PAYMENT-RESPONSE", receipt.paymentResponseHeader);
-      return response.json(receipt);
-    }
-    if (report) return response.status(404).json({ job, reportUrl: job.reportUrl });
-    return response.status(202).json({ job });
-  });
-  routes.get("/jobs/:id/receipt", receipt); routes.get("/receipts/:id", receipt);
-  routes.get("/jobs/:id/report", asyncRoute(async (request, response) => {
-    const { job, report, paymentResponseHeader } = await service.deliverable(request.params.id!, await access(request));
-    if (!report) return response.status(202).json({ job });
-    if (paymentResponseHeader) response.setHeader("PAYMENT-RESPONSE", paymentResponseHeader);
-    if (request.query.format === "markdown") return response.type("text/markdown").send(reportMarkdown(report));
-    return response.json(report);
-  }));
-  routes.post("/jobs/:id/resume", asyncRoute(async (request, response) => {
-    const result = await service.resume(request.params.id!, await access(request)); background(result.run());
-    response.setHeader("Retry-After", "2"); return response.status(202).json({ job: result.job });
-  }));
-  routes.delete("/jobs/:id", asyncRoute(async (request, response) => response.json({ job: await service.cancel(request.params.id!, await access(request)) })));
+  if (service) routes.get("/stats", asyncRoute(async (_request, response) => response.json({ ...await service.stats(),
+    network: "eip155:8453", updatedAt: new Date().toISOString() })));
+  function jobRoutes(rail: AttestationService, jobsPath: string, receiptAlias?: string) {
+    const path = jobsPath + "/:id";
+    routes.get(path, asyncRoute(async (request, response) => response.json({ job: await rail.job(request.params.id!, await access(request)) })));
+    const receipt = asyncRoute(async (request, response) => {
+      const { job, report, receipt } = await rail.deliverable(request.params.id!, await access(request));
+      if (receipt) {
+        response.setHeader("PAYMENT-RESPONSE", receipt.paymentResponseHeader);
+        return response.json(receipt);
+      }
+      if (report) return response.status(404).json({ job, reportUrl: job.reportUrl });
+      return response.status(202).json({ job });
+    });
+    routes.get(path + "/receipt", receipt);
+    if (receiptAlias) routes.get(receiptAlias, receipt);
+    routes.get(path + "/report", asyncRoute(async (request, response) => {
+      const { job, report, paymentResponseHeader } = await rail.deliverable(request.params.id!, await access(request));
+      if (!report) return response.status(202).json({ job });
+      if (paymentResponseHeader) response.setHeader("PAYMENT-RESPONSE", paymentResponseHeader);
+      if (request.query.format === "markdown") return response.type("text/markdown").send(reportMarkdown(report));
+      return response.json(report);
+    }));
+    routes.post(path + "/resume", asyncRoute(async (request, response) => {
+      const result = await rail.resume(request.params.id!, await access(request)); background(result.run());
+      response.setHeader("Retry-After", "2"); return response.status(202).json({ job: result.job });
+    }));
+    routes.delete(path, asyncRoute(async (request, response) => response.json({ job: await rail.cancel(request.params.id!, await access(request)) })));
+  }
+  if (service) jobRoutes(service, "/jobs", "/receipts/:id");
+  if (options.bnbService) jobRoutes(options.bnbService, bnbMarketplaceJobsPath);
   return routes;
 }

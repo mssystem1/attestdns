@@ -7,8 +7,9 @@ import { connectionReport, verificationReport } from "../shared/report.js";
 import { readSignedDnsResponse } from "../shared/domainProof.js";
 import type { VerifyDomain } from "./domainEvidence.js";
 import type { InspectSource, ObserveWebsite } from "./sourcePreview.js";
-import { basePaymentChallenge, createBasePaymentQuote, paymentResourceUrl, verifyBasePayment, BasePaymentError, type BasePaymentQuote, type BasePaymentVerification, type VerifyBaseAuthorization } from "./basePayment.js";
-import type { BasePaymentConfiguration } from "./paymentConfig.js";
+import { basePaymentChallenge, bnbMarketplaceJobsPath, createBasePaymentQuote, paymentAuthorizationDeadline, paymentResourceUrl,
+  verifyBasePayment, BasePaymentError, type BasePaymentQuote, type BasePaymentVerification, type VerifyBaseAuthorization } from "./basePayment.js";
+import type { PaymentConfiguration } from "./paymentConfig.js";
 import type { PublicProofEngine, VerifiedPublicProof } from "./publicProofEngine.js";
 import { ProofExecutionError } from "./publicProofProtocol.js";
 import { SourcePolicy, SourcePolicyError, type DnsAnswer } from "./sourcePolicy.js";
@@ -38,7 +39,7 @@ const idemPattern = /^[A-Za-z0-9_-]{16,128}$/;
 const tokenPattern = /^[A-Za-z0-9_-]{43}$/;
 
 export function createAttestationService(options: {
-  store: JournalStore; payment: BasePaymentConfiguration; verifyPayment: VerifyBaseAuthorization;
+  store: JournalStore; payment: PaymentConfiguration; verifyPayment: VerifyBaseAuthorization;
   inspectSource: InspectSource;
   observeWebsite?: ObserveWebsite;
   verifyDomain?: VerifyDomain;
@@ -49,6 +50,7 @@ export function createAttestationService(options: {
   const controllers = new Map<string, AbortController>();
   const key = (id: string) => "job:" + id;
   const quoteKey = (idem: string) => "quote:" + digest(idem);
+  const jobsPath = "/attestdns/api" + (options.payment.network === "bnb" ? bnbMarketplaceJobsPath : "/jobs");
   async function read(id: string) {
     if (!/^att_[a-f0-9]{32}$/.test(id)) throw new AttestationAccessError();
     const job = await store.get<AttestationJob>(key(id)); if (!job) throw new AttestationAccessError(); return job;
@@ -64,11 +66,12 @@ export function createAttestationService(options: {
     return job;
   }
   function summary(job: AttestationJob) {
+    const pollUrl = jobsPath + "/" + job.id;
     return { id: job.id, stage: job.stage, sourceHost: job.sourceHost, createdAt: new Date(job.createdAt).toISOString(),
       updatedAt: new Date(job.updatedAt).toISOString(), retryable: job.stage === "reconciling" || (job.stage !== "completed" && job.stage !== "failed" && job.stage !== "cancelled"),
       paymentState: job.settlement ? "settled" : ["settling", "reconciling"].includes(job.stage) ? "unknown" : "authorized",
-      error: job.error, pollUrl: "/attestdns/api/jobs/" + job.id, receiptUrl: "/attestdns/api/jobs/" + job.id + "/receipt",
-      reportUrl: "/attestdns/api/jobs/" + job.id + "/report", reportType: job.domainReport ? "domain" : job.request.reportType ?? "data",
+      error: job.error, pollUrl, receiptUrl: pollUrl + "/receipt",
+      reportUrl: pollUrl + "/report", reportType: job.domainReport ? "domain" : job.request.reportType ?? "data",
       reportStatus: job.stage === "completed" ? (job.result ? "verified" : job.website ? "observed" : "unavailable") : undefined };
   }
   function originalReceipt(job: AttestationJob) {
@@ -83,18 +86,22 @@ export function createAttestationService(options: {
   }
   function checkAuthorizationTime(job: AttestationJob) {
     const checkedAt = now();
-    const payload = job.payment?.paymentPayload.payload as { authorization?: { validBefore?: string } } | undefined;
-    if (!payload?.authorization?.validBefore || BigInt(payload.authorization.validBefore) <= BigInt(Math.floor(checkedAt / 1000))) {
+    const deadline = job.payment && paymentAuthorizationDeadline(job.payment);
+    if (!deadline || BigInt(deadline) <= BigInt(Math.floor(checkedAt / 1000))) {
       throw new BasePaymentError("payment_authorization_expired");
     }
-    return Number(payload.authorization.validBefore) * 1000 - checkedAt;
+    return Number(deadline) * 1000 - checkedAt;
   }
   async function settle(job: AttestationJob) {
     const payment = job.payment;
-    if ((!job.prepaid && !job.result) || !job.settlementFromBlock || !payment) throw new AttestationConflictError();
+    if ((!job.prepaid && !job.result) || !payment) throw new AttestationConflictError();
+    if (!job.settlementFromBlock) {
+      checkAuthorizationTime(job);
+      job = await update(job, { settlementFromBlock: await options.settlement.checkpoint() });
+    }
     let checked: CheckedSettlement | null = null;
     // Once a settlement was attempted, consult the chain before resubmitting the same authorization.
-    if (job.stage === "reconciling" || job.stage === "settling") checked = await options.settlement.reconcile(payment, job.settlementFromBlock, job.transaction);
+    if (job.stage === "reconciling" || job.stage === "settling") checked = await options.settlement.reconcile(payment, job.settlementFromBlock!, job.transaction);
     if (!checked) {
       checkAuthorizationTime(job);
       job = await update(job, { stage: "settling", error: undefined });
@@ -160,7 +167,8 @@ export function createAttestationService(options: {
         const current = await read(id);
         if (current.stage === "cancelled" || current.lease?.token !== token) return;
         checkAuthorizationTime(current);
-        job = await update(current, { result, dnsProofs, website, connectionError, settlementFromBlock: result.verification.blockNumber, stage: "settling" });
+        const settlementFromBlock = result.verification.network === current.quote.requirements.network ? result.verification.blockNumber : undefined;
+        job = await update(current, { result, dnsProofs, website, connectionError, settlementFromBlock, stage: "settling" });
         await settle(job);
         return;
       }
@@ -196,7 +204,8 @@ export function createAttestationService(options: {
           await update(current, { result, stage: "completed", lease: undefined, error: undefined });
           return;
         }
-        job = await update(current, { result, settlementFromBlock: result.verification.blockNumber, stage: "settling" });
+        const settlementFromBlock = result.verification.network === current.quote.requirements.network ? result.verification.blockNumber : undefined;
+        job = await update(current, { result, settlementFromBlock, stage: "settling" });
       }
       await settle(job);
     } catch (error) {
@@ -211,7 +220,7 @@ export function createAttestationService(options: {
         await update(current, { stage: "reconciling", lease: undefined,
           error: { code: "payment_confirmation_pending", message: "Payment confirmation is pending. Resume this job to check the same payment.", retryable: true } });
       } else if (error instanceof SettlementUncertainError) {
-        await update(current, { lease: undefined, error: { code: "payment_network_unavailable", message: "Base is temporarily unavailable. Resume this job to retry payment confirmation.", retryable: true } });
+        await update(current, { lease: undefined, error: { code: "payment_network_unavailable", message: "The payment network is temporarily unavailable. Resume this job to retry confirmation.", retryable: true } });
       } else {
         await update(current, { stage: "failed", payment: undefined, lease: undefined, error: { code: known ? error.code : "attestation_failed",
           message: known ? error.message : "The job stopped before a confirmed payment.", retryable: false } });
@@ -282,7 +291,8 @@ export function createAttestationService(options: {
       const job = await authorize(id, access);
       const receipt = originalReceipt(job);
       const paymentResponseHeader = job.settlement && encodePaymentResponseHeader(job.settlement);
-      const report = job.stage === "completed" && job.settlement ? (receipt ? verificationReport(receipt) : connectionReport({
+      const report = job.stage === "completed" && job.settlement ? (receipt ?
+        verificationReport({ ...receipt, receiptPath: summary(job).receiptUrl }) : connectionReport({
         id: job.id, kind: job.request.reportType ?? "data", sourceUrl: job.request.targetUrl ?? job.sourceHost,
         completedAt: new Date(job.updatedAt).toISOString(), requestHash: job.quote.requestHash, payment: job.settlement,
         website: job.website, malwareFilter: job.malwareFilter, error: job.error,

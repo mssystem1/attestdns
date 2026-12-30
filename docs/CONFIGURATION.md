@@ -14,9 +14,11 @@ These settings are implemented. They configure the payment candidate; they do no
 
 | Variable | Meaning |
 | --- | --- |
-| `ATTESTDNS_ENABLED_NETWORKS` | Empty by default. Only `base` is accepted at this stage. Other rails remain in milestones 19–22. |
-| `ATTESTDNS_PAY_TO_ADDRESS` | Explicit nonzero payment recipient, required when Base is selected. Shared PULSE `PAY_TO_ADDRESS` is not inherited. |
+| `ATTESTDNS_ENABLED_NETWORKS` | Empty by default. Set `base` for the web checkout and Base API. Add `bnb` to enable the USDT marketplace endpoint. |
+| `ATTESTDNS_PAY_TO_ADDRESS` | Explicit nonzero payment recipient for the enabled payment networks. |
 | `ATTESTDNS_PRICE_USDC` | Fee in real USDC, for example `0.01`. Positive decimal with at most six fractional digits. Exact integer conversion produces x402 atomic units (`0.01` → `10000`); extra precision is rejected rather than rounded. Replaces `ATTESTDNS_PRICE_ATOMIC`. |
+| `ATTESTDNS_PRICE_USDT` | BNB marketplace fee in USDT. The decimal `0.01` converts to `10000000000000000` atomic units. |
+| `BNB_RPC_URL`, `BNB_RPC_FALLBACK_URL` | Optional HTTPS BNB reads for settlement confirmation. Defaults to PublicNode. PayAI provides BNB x402 verification and settlement. |
 | `ATTESTDNS_PAYMENT_TIMEOUT_SECONDS` | Quote/payment authorization expiry in seconds, 30–900; default `300` = five minutes. It allows time for the wallet prompt, proof generation and settlement. |
 | `ATTESTDNS_PUBLIC_ORIGIN` | Canonical HTTPS service origin; default `https://ai-pulse.tech`. The quote resource is `/attestdns/api/verify`. No credentials, query, fragment, alternate port or non-root path. |
 | `CDP_FACILITATOR_URL` | Only `https://api.cdp.coinbase.com/platform/v2/x402` is permitted, with an optional trailing slash. Credentials cannot be directed to an arbitrary host/path. |

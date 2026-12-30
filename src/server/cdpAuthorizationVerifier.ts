@@ -9,14 +9,19 @@ const responseSchema = z.discriminatedUnion("isValid", [
   z.object({ isValid: z.literal(false) }),
 ]);
 
-/** Verification-only CDP transport. No settlement operation is exposed by this adapter. */
-export function createCdpAuthorizationVerifier(configuration: BaseProviderConfiguration, options: {
-  fetch?: typeof fetch; timeoutMs?: number;
+type VerifierOptions = { fetch?: typeof fetch; timeoutMs?: number };
+
+export function createCdpAuthorizationVerifier(configuration: BaseProviderConfiguration, options: VerifierOptions = {}): VerifyBaseAuthorization {
+  const authenticate = createCdpAuthHeaders(configuration.facilitatorUrl, configuration.cdp.keyId, configuration.cdp.keySecret);
+  return createFacilitatorAuthorizationVerifier(configuration.facilitatorUrl, { ...options, headers: async () => (await authenticate()).verify });
+}
+
+export function createFacilitatorAuthorizationVerifier(facilitatorUrl: string, options: VerifierOptions & {
+  headers?: () => Promise<Record<string, string>>;
 } = {}): VerifyBaseAuthorization {
   const timeoutMs = options.timeoutMs ?? 10_000;
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 60_000) throw new Error("Invalid payment verifier deadline");
   const fetcher = options.fetch ?? fetch;
-  const authenticate = createCdpAuthHeaders(configuration.facilitatorUrl, configuration.cdp.keyId, configuration.cdp.keySecret);
   return async (paymentPayload, paymentRequirements, callOptions) => {
     const controller = new AbortController();
     const cancel = () => controller.abort(new BasePaymentError("payment_cancelled"));
@@ -28,9 +33,9 @@ export function createCdpAuthorizationVerifier(configuration: BaseProviderConfig
       controller.signal.throwIfAborted();
       const body = JSON.stringify({ x402Version: 2, paymentPayload, paymentRequirements });
       if (Buffer.byteLength(body) > 32_768) throw new BasePaymentError("payment_payload_invalid");
-      const headers = (await authenticate()).verify;
+      const headers = await options.headers?.() ?? {};
       controller.signal.throwIfAborted();
-      const response = await fetcher(configuration.facilitatorUrl + "/verify", {
+      const response = await fetcher(facilitatorUrl + "/verify", {
         method: "POST", headers: { ...headers, Accept: "application/json", "Content-Type": "application/json" },
         body, redirect: "error", credentials: "omit", signal: controller.signal,
       });

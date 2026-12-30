@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { parseEnv } from "node:util";
 import { z } from "zod";
 import { readVerifierConfiguration, verifierEnvironmentNames } from "./verifierConfig.js";
-import { paymentEnvironmentNames, readBasePaymentConfiguration } from "./paymentConfig.js";
+import { paymentEnvironmentNames, readBasePaymentConfiguration, readBnbPaymentConfiguration } from "./paymentConfig.js";
 
 const primusNames = ["PRIMUS_APP_ID_ATTESTDNS", "PRIMUS_APP_SECRET_ATTESTDNS"] as const;
 const productNames = [...primusNames, "ATTESTDNS_PORT", "ATTESTDNS_HOST", "KV_REST_API_URL", "KV_REST_API_TOKEN", ...verifierEnvironmentNames, ...paymentEnvironmentNames] as const;
@@ -50,5 +50,6 @@ export function readConfiguration(environment = loadProductEnvironment()) {
   if (!Number.isSafeInteger(port) || port < 1 || port > 65535) throw new Error("ATTESTDNS_PORT must be a valid TCP port.");
   return { port, host: environment.ATTESTDNS_HOST ?? "127.0.0.1", primus: readPrimusCredentials(environment),
     verifiers: readVerifierConfiguration(environment), basePayment: readBasePaymentConfiguration(environment),
+    bnbPayment: readBnbPaymentConfiguration(environment),
     storage: environment.KV_REST_API_URL && environment.KV_REST_API_TOKEN ? { url: environment.KV_REST_API_URL, token: environment.KV_REST_API_TOKEN } : undefined };
 }
