@@ -2,7 +2,11 @@ import { quoteRecoverySchema, type VerifyRequest, type Claim, type QuoteRecovery
 import type { ReportInput } from "../shared/report";
 export type { Claim, VerifyRequest };
 export const baseAsset = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
-export const apiBase = "/attestdns/api";
+const host = typeof window === "undefined" ? "" : window.location.hostname;
+// Send checkout POSTs directly to the API when PULSE serves the product through a static rewrite.
+export const apiBase = ["ai-pulse.tech", "www.ai-pulse.tech"].includes(host)
+  ? "https://attestdns.vercel.app/attestdns/api"
+  : "/attestdns/api";
 export interface UiJob { id: string; stage: string; sourceHost: string; createdAt: string; updatedAt: string; retryable: boolean;
   paymentState: string; error?: { code: string; message: string }; pollUrl: string; receiptUrl: string;
   reportType?: "website" | "data" | "domain"; reportStatus?: "observed" | "verified" | "unavailable" }

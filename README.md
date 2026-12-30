@@ -145,9 +145,9 @@ The journal binds a reviewed request and authorization to one job. Settlement re
 
 ## Agent API and marketplace
 
-Use `POST https://www.ai-pulse.tech/attestdns/api/verify` for the managed buyer flow. The standard x402 v2 service is `POST https://attestdns.vercel.app/attestdns/api/marketplace/report`. The public listing uses Base agent `attestdns.agent`, ERC-8004 token **1242402**. [TermiX service](https://www.agent.family/base/x402/cmy4jzsxi2phj1j01nka86j2v) · [Listing and discovery guide](docs/TERMIX.md).
+Use `POST https://attestdns.vercel.app/attestdns/api/verify` for the managed buyer flow. The standard x402 v2 service is `POST https://attestdns.vercel.app/attestdns/api/marketplace/report`. The public listing uses Base agent `attestdns.agent`, ERC-8004 token **1242402**. [TermiX service](https://www.agent.family/base/x402/cmy4jzsxi2phj1j01nka86j2v) · [Listing and discovery guide](docs/TERMIX.md).
 
-BNB Smart Chain agents use `POST https://attestdns.vercel.app/attestdns/api/marketplace/bnb/report`. This endpoint quotes **0.01 USDT** through x402 v2 exact Permit2 when BNB is enabled. Primus proofs are verified on Base and payment settles on BNB. For a pending purchase, follow its returned `/marketplace/bnb/jobs/…` URLs with the recovery token. The web checkout uses Base USDC. [TermiX BNB setup](docs/TERMIX.md#bnb-smart-chain-x402)
+BNB Smart Chain agents use `POST https://attestdns.vercel.app/attestdns/api/marketplace/bnb/report`. This endpoint quotes **0.01 USDT** through x402 v2 exact Permit2 when BNB is enabled. Primus proofs are verified on Base and payment settles on BNB. For a pending purchase, follow its returned `/marketplace/bnb/jobs/…` URLs with the recovery token. The web checkout uses Base USDC. [Live TermiX BNB listing](https://www.agent.family/x402/cmya7etpp0au6tm1li92wxveq) · [TermiX BNB setup](docs/TERMIX.md#bnb-smart-chain-x402)
 
 ```json
 {

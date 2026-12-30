@@ -2,6 +2,8 @@
 
 ## BNB Smart Chain x402
 
+AttestDNS is listed as `attestdns.agent` under BNB ERC-8004 token **426256**. [Live TermiX BNB service](https://www.agent.family/x402/cmya7etpp0au6tm1li92wxveq) · [BNB mint](https://bscscan.com/tx/0xe06c38bc1b4d089cd6c8a7ac1cac424983bd5d8a3342446be0262a5f0f872ab8)
+
 Set `ATTESTDNS_ENABLED_NETWORKS=base,bnb` and `ATTESTDNS_PRICE_USDT=0.01` in the AttestDNS server environment. The BNB offer uses the 18-decimal USDT contract `0x55d398326f99059fF775485246999027B3197955`, so 0.01 USDT is `10000000000000000` atomic units. PayAI verifies exact Permit2 authorizations and settles payment on BNB Smart Chain. A buyer needs a one-time USDT approval to the canonical Permit2 contract before signing its first authorization. The original Primus proofs are verified on Base. [PayAI BNB support](https://blog.payai.network/payai-live-on-bnb-smart-chain/)
 
 Open the [BNB publisher](https://www.agent.family/x402/publish) and select the BNB registration of AttestDNS. Discover `POST https://attestdns.vercel.app/attestdns/api/marketplace/bnb/report` and quote it with the report request below. The deployed [ownership file](https://attestdns.vercel.app/.well-known/termix-x402.json) proves the origin for the owner wallet. Confirm that the listing reads BNB, USDT and 0.01 before publishing.
